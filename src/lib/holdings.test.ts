@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { calculatePosition, sellsMoreThanHeld, type TradeInput } from "./holdings.ts";
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
-const buy = (date: string, quantity: number, unitPrice: number, fee = 0): TradeInput => ({ type: "BUY", date: d(date), quantity, unitPrice, fee });
-const sell = (date: string, quantity: number, unitPrice: number, fee = 0): TradeInput => ({ type: "SELL", date: d(date), quantity, unitPrice, fee });
+const buy = (date: string, quantity: number, unitPrice: number, fee = 0, accountId = "a"): TradeInput => ({ accountId, type: "BUY", date: d(date), quantity, unitPrice, fee });
+const sell = (date: string, quantity: number, unitPrice: number, fee = 0, accountId = "a"): TradeInput => ({ accountId, type: "SELL", date: d(date), quantity, unitPrice, fee });
 
 test("average cost includes fees", () => {
   const p = calculatePosition([buy("2026-01-01", 10, 100, 2), buy("2026-02-01", 10, 120, 2)]);
@@ -37,4 +37,26 @@ test("detects selling more than held", () => {
   assert.equal(sellsMoreThanHeld([buy("2026-01-01", 5, 10), sell("2026-02-01", 6, 10)]), true);
   assert.equal(sellsMoreThanHeld([sell("2026-01-01", 1, 10), buy("2026-02-01", 5, 10)]), true);
   assert.equal(sellsMoreThanHeld([buy("2026-01-01", 5, 10), sell("2026-02-01", 5, 10)]), false);
+});
+
+test("accounts are calculated separately and added up", () => {
+  const p = calculatePosition([buy("2026-01-01", 10, 100, 0, "a"), buy("2026-01-01", 10, 200, 0, "b"), sell("2026-02-01", 5, 210, 0, "b")]);
+  assert.equal(p.quantity, 15);
+  assert.equal(p.realizedGain, 50); // against 200, the average in account b
+  assert.equal(p.costBasis, 2000);
+});
+
+test("you cannot sell units that are in another account", () => {
+  assert.equal(sellsMoreThanHeld([buy("2026-01-01", 5, 10, 0, "a"), sell("2026-02-01", 5, 10, 0, "b")]), true);
+  assert.equal(sellsMoreThanHeld([buy("2026-01-01", 5, 10, 0, "a"), sell("2026-02-01", 5, 10, 0, "a")]), false);
+});
+
+test("rounding errors do not matter for tiny or huge amounts", () => {
+  const huge = [buy("2026-01-01", 1234567890.12, 1), buy("2026-01-02", 9876543210.77, 1), buy("2026-01-03", 0.33, 1)];
+  const all = sell("2026-02-01", 11111111101.22, 2);
+  assert.equal(sellsMoreThanHeld([...huge, all]), false);
+  assert.equal(calculatePosition([...huge, all]).quantity, 0);
+  assert.equal(sellsMoreThanHeld([...huge, sell("2026-02-01", 11111111102, 2)]), true);
+  assert.equal(sellsMoreThanHeld([buy("2026-01-01", 0.1, 1), buy("2026-01-01", 0.2, 1), sell("2026-02-01", 0.3, 1)]), false);
+  assert.equal(sellsMoreThanHeld([buy("2026-01-01", 0.1, 1), sell("2026-02-01", 0.10000001, 1)]), true);
 });

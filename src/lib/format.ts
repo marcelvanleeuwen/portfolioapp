@@ -1,11 +1,29 @@
-const LOCALE = "nl-NL";
+const LOCALE = "en-GB";
 
 export function money(value: number | null | undefined, currency: string) {
   if (value == null) return "–";
   return new Intl.NumberFormat(LOCALE, { style: "currency", currency }).format(value);
 }
 
-export function number(value: number | null | undefined, maxDecimals = 6) {
+/** Price per unit. Prices below 1 get more decimals, some coins cost less than a cent. */
+export function price(value: number | null | undefined, currency: string) {
+  if (value == null) return "–";
+  const size = Math.abs(value);
+  const decimals = size > 0 && size < 1 ? Math.min(Math.ceil(-Math.log10(size)) + 3, 14) : 2;
+  return new Intl.NumberFormat(LOCALE, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: decimals,
+  }).format(value);
+}
+
+/** For input fields: all decimals, no thousands separators, no 2.95e-6 */
+export function plainNumber(value: number) {
+  return value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
+}
+
+export function number(value: number | null | undefined, maxDecimals = 8) {
   if (value == null) return "–";
   return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: maxDecimals }).format(value);
 }

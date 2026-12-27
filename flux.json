@@ -1,5 +1,5 @@
 {
   "release": {
-    "include": ["prisma", "prisma.config.ts", "next.config.ts", "scripts"]
+    "include": ["drizzle", "next.config.ts", "scripts"]
   }
 }

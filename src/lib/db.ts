@@ -1,28 +1,25 @@
 import "server-only";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@/generated/prisma/client";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import { withStandardSslMode } from "../../scripts/connection-string.mjs";
 
-const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+const globalForDb = globalThis as unknown as { pool?: Pool };
 
-/**
- * Orbit's database URL ends in sslmode=require. The pg driver reads that as "also verify the
- * certificate", which fails on a self-signed one. This restores the standard PostgreSQL meaning:
- * encrypted, without certificate verification. Use sslmode=verify-full to verify.
- */
-function withStandardSslMode(connectionString: string) {
-  if (!/[?&]sslmode=require(&|$)/.test(connectionString)) return connectionString;
-  if (connectionString.includes("uselibpqcompat=")) return connectionString;
-  return `${connectionString}&uselibpqcompat=true`;
-}
-
-function createClient() {
+function createPool() {
   const connectionString = process.env.DATABASE_URL;
   // `next build` loads this file but never queries, so the build works without a database.
   const building = process.env.NEXT_PHASE === "phase-production-build";
   if (!connectionString && !building) throw new Error("DATABASE_URL is not set");
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString: connectionString && withStandardSslMode(connectionString) }) });
+  const pool = new Pool({
+    connectionString: connectionString && withStandardSslMode(connectionString),
+    connectionTimeoutMillis: 10_000,
+  });
+  // Without a listener, an idle connection that drops (e.g. a database failover) ends the process.
+  pool.on("error", (error) => console.error("Database connection lost", error.message));
+  return pool;
 }
 
-export const db = globalForPrisma.prisma ?? createClient();
+const pool = globalForDb.pool ?? createPool();
+if (process.env.NODE_ENV !== "production") globalForDb.pool = pool;
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
+export const db = drizzle(pool);

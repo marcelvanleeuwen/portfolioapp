@@ -1,54 +1,79 @@
 # Portfolioapp
 
-Mijn eigen beleggingsapp. Functies worden stap voor stap overgenomen van
-[Ghostfolio](https://github.com/ghostfolio/ghostfolio) (alleen als voorbeeld, geen code gekopieerd).
-Draait als **Enterprise-app op Flux** via Orbit (deploy vanuit Git).
+My own investment app. I add features step by step, inspired by
+[Ghostfolio](https://github.com/ghostfolio/ghostfolio). Ghostfolio is only an example, no code is copied.
+The app is made to run on Flux with Orbit, which deploys it from Git.
 
-## Wat werkt
+## What it does
 
-- Inloggen met één wachtwoord (versleutelde sessie-cookie)
-- **ETF's**: zoeken op ticker, naam of ISIN (Yahoo Finance) en toevoegen
-- Aankopen en verkopen vastleggen, met kosten
-- Overzicht met koers, waarde, gemiddelde aankoopprijs, resultaat en verdeling, omgerekend naar EUR
+- Log in with one password (encrypted session cookie)
+- Search for **ETFs** by ticker, name or ISIN (Yahoo Finance) and add them
+- Search for **crypto** by ticker or name and keep track of your coins on their own page
+- Keep track of several **accounts**, at brokers and crypto exchanges, with their own holdings and totals
+- Add, edit and delete buys and sales, including fees
+- See price, value, average buy price, result and share of each investment, with totals in EUR
 
-Bedragen van transacties staan in de handelsvaluta van de ETF. Resultaat volgens de gemiddelde-kostprijsmethode.
+Transactions use the trading currency of the ETF or coin. Results use the average cost method.
 
-## Techniek
+## Built with
 
-Next.js 16 (TypeScript) · Prisma 7 · PostgreSQL · Tailwind CSS · yahoo-finance2 · iron-session
+Next.js 16 (TypeScript) · Drizzle ORM · PostgreSQL · Tailwind CSS · yahoo-finance2 · iron-session
 
-## Lokaal ontwikkelen
+## Run it on your computer
+
+You need Node.js 24 and PostgreSQL. On a Mac with Homebrew:
+
+```bash
+brew install postgresql@18
+brew services start postgresql@18     # also starts again when you log in
+$(brew --prefix postgresql@18)/bin/createdb portfolio
+```
+
+Then set up the app:
 
 ```bash
 npm install
-npx prisma dev -d --name portfolio   # lokale PostgreSQL, geen Docker nodig; print de DATABASE_URL
-cp .env.example .env                  # vul DATABASE_URL en de geheimen in
-npm run hash-password                 # maakt APP_PASSWORD_HASH
-npm run db:migrate                    # tabellen aanmaken
+cp .env.example .env                  # fill in DATABASE_URL and the secrets
+npm run hash-password                 # makes APP_PASSWORD_HASH
+npm run db:migrate                    # creates the tables
 npm run dev                           # http://localhost:3000
 ```
 
-Controles: `npm test` (rekenlogica), `npm run typecheck`, `npm run lint`.
+With this simple setup, `DATABASE_URL` is `postgresql://YOUR_MAC_USER@localhost:5432/portfolio`.
 
-## Deploy op Flux Orbit
+Checks: `npm test` (calculations), `npm run typecheck`, `npm run lint`.
 
-Via [orbit.runonflux.com](https://orbit.runonflux.com): repository koppelen, branch `main`, en een
-PostgreSQL-database. Draai de app als Enterprise: anders kunnen omgevingsvariabelen (wachtwoorden!)
-openbaar leesbaar zijn.
+### Add a broker or exchange
 
-Omgevingsvariabelen (zie `.env.example`):
+Add a line to `src/lib/platforms.ts`. It then shows up in the menu on the accounts page.
+
+### Change the database
+
+1. Edit `src/lib/schema.ts`.
+2. Run `npm run db:generate`. This makes a new migration in `drizzle/`.
+3. Run `npm run db:migrate`. This updates your database.
+
+## Deploy on Flux Orbit
+
+Go to [orbit.runonflux.com](https://orbit.runonflux.com), connect the repository, choose the `main` branch
+and add a PostgreSQL database. Run the app as Enterprise. Otherwise other people may be able to read your
+environment variables, including secrets.
+
+Environment variables (see `.env.example`):
+
 - `APP_PORT=3000`, `NODE_VERSION=24`, `BASE_CURRENCY=EUR`
-- `DATABASE_URL`
 - `APP_PASSWORD_HASH`, `SESSION_SECRET`, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`
+- `DATABASE_URL`: Orbit sets this when you add its PostgreSQL database
 
-Goed om te weten:
-- Orbit kopieert bij Next.js alleen de build naar de release. `flux.json` zorgt dat ook `prisma/` en
-  `scripts/` meegaan.
-- `npm start` (`scripts/start.mjs`) start de webserver en draait de databasemigraties, met een nieuwe
-  poging elke 10 seconden zolang dat mislukt. Bewust geen `pre-deploy.sh`: Orbit negeert fouten daarin.
-- Health check: `GET /` geeft een redirect (3xx), dat telt als gezond. Dit zegt niets over de database;
-  kijk daarvoor in de app-log.
+Good to know:
 
-**Nog te testen op Flux**
-- Of de database-add-on PostgreSQL biedt, en hoe de app die bereikt.
-- Of de gegevens een wissel naar een andere node doorstaan.
+- For Next.js, Orbit only copies the build to the release. `flux.json` makes sure that `drizzle/` and
+  `scripts/` are copied too.
+- `npm start` runs `scripts/start.mjs`. It starts the web server and updates the database. If the database
+  is not ready, it tries again every 10 seconds. There is no `pre-deploy.sh`, because Orbit ignores errors in it.
+- The health check is `GET /`. A redirect (3xx) counts as healthy. This does not check the database, so look
+  in the app log for database problems.
+
+Still to test on Flux:
+
+- Does the data survive when the app moves to another node?
