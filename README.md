@@ -1,4 +1,4 @@
-# Portfolio
+# Portfolioapp
 
 Mijn eigen beleggingsapp. Functies worden stap voor stap overgenomen van
 [Ghostfolio](https://github.com/ghostfolio/ghostfolio) (alleen als voorbeeld, geen code gekopieerd).
@@ -44,8 +44,8 @@ omgevingsvariabelen (wachtwoorden!) openbaar leesbaar via de FluxCloud-API.
 **Component 2: app**
 - Image: `runonflux/orbit:latest`
 - Env:
-  - `GIT_REPO_URL=https://github.com/marcelvanleeuwen/portfolio`
-  - `GIT_TOKEN=<fine-grained token, alleen lezen op deze repo>`
+  - `GIT_REPO_URL=https://github.com/marcelvanleeuwen/portfolioapp`
+  - `GIT_TOKEN` is niet nodig: de repository is openbaar
   - `APP_PORT=3000`
   - `NODE_VERSION=24`
   - `POLLING_INTERVAL=300` (of een GitHub-webhook met `WEBHOOK_SECRET`)
