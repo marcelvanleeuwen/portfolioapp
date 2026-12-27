@@ -7,6 +7,7 @@ import { checkAccountName, readAccount } from "@/lib/accounts";
 import { assetPath, type AssetType } from "@/lib/asset-types";
 import { paymentCurrencies } from "@/lib/currencies";
 import { db } from "@/lib/db";
+import { isDate, today } from "@/lib/format";
 import { sellsMoreThanHeld } from "@/lib/holdings";
 import { BASE_CURRENCY, getDailyRate, lookupAsset } from "@/lib/market";
 import { parseNumber } from "@/lib/parse-number";
@@ -28,15 +29,12 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
 
   // Slow down repeated wrong guesses (per server instance).
   if (Date.now() - failedLogins.last > 15 * 60 * 1000) failedLogins.count = 0;
-  if (failedLogins.count > 0) {
-    await new Promise((r) => setTimeout(r, Math.min(failedLogins.count, 10) * 1000));
-  }
+  // Count this attempt before checking it, so that many guesses at the same time do not all skip the wait.
+  const earlier = failedLogins.count++;
+  failedLogins.last = Date.now();
+  if (earlier > 0) await new Promise((r) => setTimeout(r, Math.min(earlier, 10) * 1000));
 
-  if (!(await verifyPassword(password, hash))) {
-    failedLogins.count += 1;
-    failedLogins.last = Date.now();
-    return { error: "Wrong password." };
-  }
+  if (!(await verifyPassword(password, hash))) return { error: "Wrong password." };
 
   failedLogins.count = 0;
   const session = await getSession();
@@ -144,8 +142,8 @@ async function readTransactionForm(
   if (!asset) error = "This investment no longer exists.";
   else if (accountError) error = accountError;
   else if (!paymentCurrencies(asset, BASE_CURRENCY).includes(currency)) error = "Choose what you paid with.";
-  else if (Number.isNaN(date.getTime())) error = "Enter a valid date.";
-  else if (date.getTime() > Date.now()) error = "The date is in the future.";
+  else if (!isDate(dateText)) error = "Enter a valid date.";
+  else if (dateText > today()) error = "The date is in the future.";
   else if (unclear) {
     const plain = values[unclear].trim().replace(",", "");
     const decimal = values[unclear].trim().replace(",", ".");

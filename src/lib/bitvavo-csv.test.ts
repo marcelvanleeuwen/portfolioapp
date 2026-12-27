@@ -35,13 +35,14 @@ test("skips euros and cancelled withdrawals, and reports real transfers", () => 
 
 test("reports lines it does not understand instead of guessing", () => {
   const { trades, problems } = csv(
+    "2024-02-31,10:00:00,buy,ETH,1,EUR,2000,EUR,-2000,EUR,0,Completed,e",
     "2024-01-04,10:00:00,loan,ETH,1,,,,,,,Completed,d",
     "2024-01-03,10:00:00,buy,ETH,1,EUR,2000,EUR,-2000,EUR,0,Pending,c",
     "2024-01-02,10:00:00,buy,ETH,1,EUR,,EUR,-2000,EUR,0,Completed,b",
     '2024-01-01,10:00:00,buy,ETH,"1,5",EUR,2000,EUR,-3000,EUR,0,Completed,a',
   );
   assert.equal(trades.length, 0);
-  assert.equal(problems.length, 4);
+  assert.equal(problems.length, 5);
 });
 
 test("a fee paid in the coin is converted", () => {

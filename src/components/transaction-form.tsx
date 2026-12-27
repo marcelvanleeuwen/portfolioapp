@@ -2,20 +2,9 @@
 
 import { useActionState, useState } from "react";
 import type { FormState } from "@/app/actions";
-import { plainNumber } from "@/lib/format";
+import { plainNumber, today } from "@/lib/format";
 
-export function TransactionForm({
-  save,
-  accounts,
-  accountLabel,
-  defaultAccountId,
-  currencies,
-  canBeReward = false,
-  lastPrice,
-  initialValues,
-}: {
-  /** Server action that stores the transaction */
-  save: (prev: FormState, formData: FormData) => Promise<FormState>;
+type FieldProps = {
   accounts: { id: string; name: string }[];
   /** "broker" or "exchange" */
   accountLabel: string;
@@ -27,18 +16,57 @@ export function TransactionForm({
   canBeReward?: boolean;
   /** In the currency of the investment */
   lastPrice: number | null;
+};
+
+export function TransactionForm({
+  save,
+  initialValues,
+  ...fields
+}: FieldProps & {
+  /** Server action that stores the transaction */
+  save: (prev: FormState, formData: FormData) => Promise<FormState>;
   /** The current values if this edits a transaction */
   initialValues?: Record<string, string>;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(save, {});
-  const today = new Date().toISOString().slice(0, 10);
-  const [currency, setCurrency] = useState(initialValues?.currency ?? currencies[0]);
-  const [type, setType] = useState(initialValues?.type ?? "BUY");
+  // The key makes a new form after every answer: empty if it was saved, or with what was typed. It has to be the whole
+  // form: React resets a form after its action, and would put the lists in a form that stays back to their first option.
+  return (
+    <Form
+      key={state.at ?? 0}
+      {...fields}
+      values={state.values ?? initialValues ?? {}}
+      action={action}
+      pending={pending}
+      error={state.error}
+    />
+  );
+}
+
+function Form({
+  accounts,
+  accountLabel,
+  defaultAccountId,
+  currencies,
+  canBeReward = false,
+  lastPrice,
+  values: v,
+  action,
+  pending,
+  error,
+}: FieldProps & {
+  values: Record<string, string>;
+  action: (formData: FormData) => void;
+  pending: boolean;
+  error?: string;
+}) {
+  const maxDate = today();
+  const [currency, setCurrency] = useState(v.currency || currencies[0]);
+  const [type, setType] = useState(v.type || "BUY");
   const isReward = type === "REWARD";
-  const v = state.values ?? initialValues ?? {};
 
   return (
-    <form key={state.at ?? 0} action={action} className="space-y-3">
+    <form action={action} className="space-y-3">
       <div>
         <label htmlFor="accountId" className="label capitalize">{accountLabel}</label>
         <select id="accountId" name="accountId" required className="input" defaultValue={v.accountId ?? defaultAccountId ?? ""}>
@@ -59,7 +87,7 @@ export function TransactionForm({
         </div>
         <div>
           <label htmlFor="date" className="label">Date</label>
-          <input id="date" name="date" type="date" max={today} defaultValue={v.date ?? today} required className="input" />
+          <input id="date" name="date" type="date" max={maxDate} defaultValue={v.date ?? maxDate} required className="input" />
         </div>
       </div>
       {currencies.length > 1 && !isReward && (
@@ -108,7 +136,7 @@ export function TransactionForm({
         <label htmlFor="note" className="label">Note (optional)</label>
         <input id="note" name="note" maxLength={200} defaultValue={v.note} className="input" />
       </div>
-      {state.error && <p className="text-sm text-rose-600">{state.error}</p>}
+      {error && <p className="text-sm text-rose-600">{error}</p>}
       <button type="submit" disabled={pending} className="btn w-full">
         {pending ? "Saving…" : "Save"}
       </button>

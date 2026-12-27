@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 
 export type SessionData = { loggedIn?: boolean };
 
-export const SESSION_COOKIE = "portfolio_session";
+const SESSION_COOKIE = "portfolio_session";
 
 function options(): SessionOptions {
   const password = process.env.SESSION_SECRET;

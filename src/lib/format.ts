@@ -1,4 +1,5 @@
 const LOCALE = "en-GB";
+const TIME_ZONE = "Europe/Amsterdam";
 
 /** €1,234.50 for normal currencies, 1,234.50 USDC for coins: Intl only knows three-letter codes. */
 function formatAmount(value: number, currency: string, decimals: number) {
@@ -47,7 +48,18 @@ export function date(value: Date | null | undefined) {
 
 export function dateTime(value: Date | null | undefined) {
   if (!value) return "–";
-  return new Intl.DateTimeFormat(LOCALE, { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Amsterdam" }).format(value);
+  return new Intl.DateTimeFormat(LOCALE, { dateStyle: "short", timeStyle: "short", timeZone: TIME_ZONE }).format(value);
+}
+
+/** Today as yyyy-mm-dd. Not in UTC: just after midnight, that is still yesterday. */
+export function today(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(now);
+}
+
+/** Whether this is an existing day as yyyy-mm-dd. JavaScript turns 31 February into 3 March without an error. */
+export function isDate(text: string) {
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
 }
 
 /** Tailwind text color for a gain or loss */

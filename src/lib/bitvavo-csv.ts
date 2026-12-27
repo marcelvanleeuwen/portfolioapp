@@ -1,5 +1,7 @@
 // Reads the transaction history that you can export from Bitvavo as CSV. No database, no network.
 
+import { isDate } from "./format.ts";
+
 export type ImportedTrade = {
   /** Bitvavo's own id, used to recognise a transaction that was imported before */
   externalId: string;
@@ -54,7 +56,7 @@ export function parseBitvavoCsv(text: string): BitvavoExport {
       return;
     }
     if (!DONE.includes(row("Status").toLowerCase())) return problem(`status is ${row("Status") || "empty"}`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !(quantity > 0)) return problem("date or amount cannot be read");
+    if (!isDate(date) || !(quantity > 0)) return problem("date or amount cannot be read");
     if (TRANSFERS.includes(type)) {
       result.transfers.push({ date, coin, quantity: type === "deposit" ? quantity : -quantity });
       return;

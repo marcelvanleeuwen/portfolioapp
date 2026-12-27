@@ -10,15 +10,27 @@ import { assetTable, fxRateTable, quoteTable } from "./schema";
 // Coins: only Bitvavo. Exchange rates between normal currencies: Yahoo.
 // Prices are cached in the database so pages stay fast and the sources are not hit on every visit.
 
-const yf = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
+const TIMEOUT_MS = 8000;
+
+const yf = new YahooFinance({
+  suppressNotices: ["yahooSurvey"],
+  // Without a limit, a page keeps loading for as long as Yahoo does not answer.
+  fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) }),
+});
 
 const QUOTE_TTL_MS = 15 * 60 * 1000;
 const FX_TTL_MS = 60 * 60 * 1000;
+/** After a failed attempt, wait this long. Otherwise every page is slow while a source is down. */
+const RETRY_MS = 60 * 1000;
+
+/** When a price (by asset id) or rate (by pair) last could not be fetched */
+const failedAt = new Map<string, number>();
+const failedRecently = (key: string) => Date.now() - (failedAt.get(key) ?? 0) < RETRY_MS;
 
 export const BASE_CURRENCY = (process.env.BASE_CURRENCY ?? "EUR").toUpperCase();
 
 /** London prices are often quoted in pence (GBp / GBX). Convert to pounds. */
-export function normalizePrice(price: number, currency: string) {
+function normalizePrice(price: number, currency: string) {
   if (currency === "GBp" || currency === "GBX") return { price: price / 100, currency: "GBP" };
   return { price, currency: currency.toUpperCase() };
 }
@@ -85,19 +97,23 @@ export async function refreshQuotes(assetIds: string[]) {
     .from(assetTable)
     .leftJoin(quoteTable, eq(quoteTable.assetId, assetTable.id))
     .where(inArray(assetTable.id, assetIds));
-  const stale = assets.filter((a) => !a.fetchedAt || Date.now() - a.fetchedAt.getTime() > QUOTE_TTL_MS);
+  const isStale = (fetchedAt: Date | null) => !fetchedAt || Date.now() - fetchedAt.getTime() > QUOTE_TTL_MS;
+  const stale = assets.filter((a) => isStale(a.fetchedAt) && !failedRecently(a.id));
   if (stale.length === 0) return;
 
-  await Promise.all([
+  const saved = await Promise.all([
     refreshCoins(stale.filter((a) => a.type === "CRYPTO")),
     refreshFromYahoo(stale.filter((a) => a.type !== "CRYPTO")),
   ]);
+  for (const a of stale) if (!saved.flat().includes(a.id)) failedAt.set(a.id, Date.now());
 }
 
+// Both return the ids of the assets that got a new price.
 type StaleAsset = { id: string; symbol: string; currency: string };
 
 async function refreshCoins(coins: StaleAsset[]) {
-  if (coins.length === 0) return;
+  const saved: string[] = [];
+  if (coins.length === 0) return saved;
   try {
     const tickers = await getTickers();
     for (const coin of coins) {
@@ -105,14 +121,17 @@ async function refreshCoins(coins: StaleAsset[]) {
       if (!ticker) continue;
       const { price, marketTime } = ticker;
       await saveQuote(coin.id, { price, currency: coin.currency, marketTime, fetchedAt: new Date() });
+      saved.push(coin.id);
     }
   } catch (error) {
     console.error("Could not refresh coin prices", error);
   }
+  return saved;
 }
 
 async function refreshFromYahoo(assets: StaleAsset[]) {
-  if (assets.length === 0) return;
+  const saved: string[] = [];
+  if (assets.length === 0) return saved;
   try {
     const quotes = await yf.quote(assets.map((a) => a.symbol));
     for (const q of quotes) {
@@ -120,10 +139,12 @@ async function refreshFromYahoo(assets: StaleAsset[]) {
       if (!asset || q.regularMarketPrice == null) continue;
       const { price, currency } = normalizePrice(q.regularMarketPrice, q.currency ?? asset.currency);
       await saveQuote(asset.id, { price, currency, marketTime: q.regularMarketTime ?? null, fetchedAt: new Date() });
+      saved.push(asset.id);
     }
   } catch (error) {
     console.error("Could not refresh quotes", error);
   }
+  return saved;
 }
 
 async function saveQuote(assetId: string, data: { price: number; currency: string; marketTime: Date | null; fetchedAt: Date }) {
@@ -163,15 +184,17 @@ export async function getFxRate(from: string, to: string = BASE_CURRENCY): Promi
   const pair = `${from}${to}`;
   const [cached] = await db.select().from(fxRateTable).where(eq(fxRateTable.pair, pair));
   if (cached && Date.now() - cached.fetchedAt.getTime() < FX_TTL_MS) return cached.rate;
+  if (failedRecently(pair)) return cached?.rate ?? null;
 
   try {
     const q = await yf.quote(`${pair}=X`);
     const rate = q?.regularMarketPrice;
-    if (rate == null) return cached?.rate ?? null;
+    if (rate == null) throw new Error("No rate in the answer");
     const data = { rate, fetchedAt: new Date() };
     await db.insert(fxRateTable).values({ pair, ...data }).onConflictDoUpdate({ target: fxRateTable.pair, set: data });
     return rate;
   } catch (error) {
+    failedAt.set(pair, Date.now());
     console.error(`Could not fetch exchange rate ${pair}`, error);
     return cached?.rate ?? null;
   }
