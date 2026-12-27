@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { date, doublePrecision, foreignKey, index, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const assetType = pgEnum("AssetType", ["ETF", "CRYPTO"]);
-export const transactionType = pgEnum("TransactionType", ["BUY", "SELL"]);
+export const transactionType = pgEnum("TransactionType", ["BUY", "SELL", "REWARD"]);
 
 const id = () => text().primaryKey().$defaultFn(() => randomUUID());
 const time = () => timestamp({ precision: 3, mode: "date" });
@@ -17,7 +17,7 @@ export const assetTable = pgTable(
   "Asset",
   {
     id: id(),
-    /** Yahoo Finance symbol, e.g. VWCE.DE or BTC-EUR */
+    /** Yahoo Finance symbol of an ETF, e.g. VWCE.DE, or Bitvavo market of a coin, e.g. BTC-EUR */
     symbol: text().notNull(),
     name: text().notNull(),
     isin: text(),
@@ -45,7 +45,7 @@ export const accountTable = pgTable(
   (t) => [uniqueIndex("Account_name_key").on(t.name)],
 );
 
-/** A buy or sell in one account. Prices and fees are in the asset's trading currency. */
+/** A buy, sell or reward (free coins, e.g. from staking) in one account. Price and fee are in the currency that was paid with. */
 export const transactionTable = pgTable(
   "Transaction",
   {
@@ -57,12 +57,19 @@ export const transactionTable = pgTable(
     quantity: doublePrecision().notNull(),
     unitPrice: doublePrecision().notNull(),
     fee: doublePrecision().notNull().default(0),
+    /** What was paid with: the asset's own currency, or e.g. USDC for a coin */
+    currency: text().notNull(),
+    /** How many units of the asset's currency 1 unit of `currency` was worth on that date */
+    fxRate: doublePrecision().notNull().default(1),
     note: text(),
+    /** Id at the exchange if this was imported, so that it is not imported twice */
+    externalId: text(),
     createdAt: createdAt(),
   },
   (t) => [
     index("Transaction_assetId_date_idx").on(t.assetId, t.date),
     index("Transaction_accountId_idx").on(t.accountId),
+    uniqueIndex("Transaction_accountId_externalId_key").on(t.accountId, t.externalId),
     // An account that still has transactions cannot be deleted.
     foreignKey({ name: "Transaction_accountId_fkey", columns: [t.accountId], foreignColumns: [accountTable.id] })
       .onDelete("restrict")

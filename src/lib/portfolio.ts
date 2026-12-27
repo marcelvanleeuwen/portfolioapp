@@ -44,7 +44,9 @@ type Quote = typeof quoteTable.$inferSelect;
 type Transaction = typeof transactionTable.$inferSelect;
 
 function buildHolding(asset: Asset, quote: Quote | null, transactions: Transaction[], fxRate: number | null): Holding {
-  const position = calculatePosition(transactions);
+  const position = calculatePosition(
+    transactions.map((t) => ({ ...t, unitPrice: t.unitPrice * t.fxRate, fee: t.fee * t.fxRate })),
+  );
   const price = quote?.price ?? null;
   const value = price != null ? position.quantity * price : null;
   const unrealizedGain = value != null ? value - position.costBasis : null;
@@ -103,11 +105,8 @@ export async function getHolding(assetId: string): Promise<Holding | null> {
   return buildHoldings(await load([assetId]))[0] ?? null;
 }
 
-/** Everything, or only one type of investment. */
-export async function getPortfolio(type?: AssetType): Promise<PortfolioSummary> {
-  if (!type) return summarize(buildHoldings(await load()));
-  const assets = await db.select({ id: assetTable.id }).from(assetTable).where(eq(assetTable.type, type));
-  return summarize(buildHoldings(await load(assets.map((a) => a.id))));
+export async function getPortfolio(): Promise<PortfolioSummary> {
+  return summarize(buildHoldings(await load()));
 }
 
 export type AccountSummary = PortfolioSummary & { id: string; name: string; platform: string; transactionCount: number };

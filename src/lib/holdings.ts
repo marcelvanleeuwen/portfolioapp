@@ -3,7 +3,8 @@
 
 export type TradeInput = {
   accountId: string;
-  type: "BUY" | "SELL";
+  /** A reward is like a buy that cost nothing */
+  type: "BUY" | "SELL" | "REWARD";
   date: Date;
   quantity: number;
   unitPrice: number;
@@ -43,7 +44,7 @@ export function calculatePosition(trades: TradeInput[]): Position {
 
 function calculateAccountPosition(trades: TradeInput[]): Position {
   const sorted = [...trades].sort(
-    (a, b) => a.date.getTime() - b.date.getTime() || (a.type === "BUY" ? -1 : 1) - (b.type === "BUY" ? -1 : 1),
+    (a, b) => a.date.getTime() - b.date.getTime() || (a.type === "SELL" ? 1 : -1) - (b.type === "SELL" ? 1 : -1),
   );
   let quantity = 0;
   let bought = 0;
@@ -53,7 +54,7 @@ function calculateAccountPosition(trades: TradeInput[]): Position {
 
   for (const t of sorted) {
     totalFees += t.fee;
-    if (t.type === "BUY") {
+    if (t.type !== "SELL") {
       quantity += t.quantity;
       bought += t.quantity;
       costBasis += t.quantity * t.unitPrice + t.fee;
@@ -85,15 +86,15 @@ export function sellsMoreThanHeld(trades: TradeInput[]): boolean {
 }
 
 function accountSellsMoreThanHeld(trades: TradeInput[]): boolean {
-  // On the same date, count buys before sells.
+  // On the same date, count what came in before sells.
   const sorted = [...trades].sort(
-    (a, b) => a.date.getTime() - b.date.getTime() || (a.type === "BUY" ? -1 : 1) - (b.type === "BUY" ? -1 : 1),
+    (a, b) => a.date.getTime() - b.date.getTime() || (a.type === "SELL" ? 1 : -1) - (b.type === "SELL" ? 1 : -1),
   );
   let quantity = 0;
   let bought = 0;
   for (const t of sorted) {
-    if (t.type === "BUY") bought += t.quantity;
-    quantity += t.type === "BUY" ? t.quantity : -t.quantity;
+    if (t.type !== "SELL") bought += t.quantity;
+    quantity += t.type === "SELL" ? -t.quantity : t.quantity;
     if (quantity < -tolerance(bought)) return true;
   }
   return false;

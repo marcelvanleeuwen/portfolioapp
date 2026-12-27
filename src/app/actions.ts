@@ -3,10 +3,12 @@
 import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { ASSET_TYPES, assetPath, type AssetType } from "@/lib/asset-types";
+import { checkAccountName, readAccount } from "@/lib/accounts";
+import { assetPath, type AssetType } from "@/lib/asset-types";
+import { paymentCurrencies } from "@/lib/currencies";
 import { db } from "@/lib/db";
 import { sellsMoreThanHeld } from "@/lib/holdings";
-import { lookupAsset } from "@/lib/market";
+import { BASE_CURRENCY, getDailyRate, lookupAsset } from "@/lib/market";
 import { parseNumber } from "@/lib/parse-number";
 import { verifyPassword } from "@/lib/password";
 import { PLATFORMS } from "@/lib/platforms";
@@ -51,32 +53,6 @@ export async function logout() {
 
 // ---------- Investments ----------
 
-export async function addAsset(type: AssetType, symbol: string) {
-  await requireLogin();
-  const [existing] = await db.select().from(assetTable).where(eq(assetTable.symbol, symbol));
-  if (existing) redirect(assetPath(existing));
-
-  const info = await lookupAsset(symbol, type);
-  const asset = await db.transaction(async (tx) => {
-    const [created] = await tx
-      .insert(assetTable)
-      .values({ symbol: info.symbol, name: info.name, currency: info.currency, exchange: info.exchange, type })
-      .returning();
-    if (info.price) {
-      await tx.insert(quoteTable).values({
-        assetId: created.id,
-        price: info.price,
-        currency: info.currency,
-        marketTime: info.marketTime,
-        fetchedAt: new Date(),
-      });
-    }
-    return created;
-  });
-  revalidatePath("/", "layout");
-  redirect(assetPath(asset));
-}
-
 export async function updateIsin(assetId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   await requireLogin();
   const isin = String(formData.get("isin") ?? "").trim().toUpperCase();
@@ -88,23 +64,12 @@ export async function updateIsin(assetId: string, _prev: FormState, formData: Fo
 
 export async function deleteAsset(assetId: string) {
   await requireLogin();
-  const [deleted] = await db.delete(assetTable).where(eq(assetTable.id, assetId)).returning();
+  await db.delete(assetTable).where(eq(assetTable.id, assetId));
   revalidatePath("/", "layout");
-  redirect(deleted ? ASSET_TYPES[deleted.type].listPath : "/");
+  redirect("/");
 }
 
 // ---------- Accounts ----------
-
-/** Returns what is wrong with an account name, if anything. `id` is the account that is being renamed. */
-async function checkAccountName(name: string, id?: string): Promise<string | null> {
-  if (!name) return "Enter a name.";
-  if (name.length > 100) return "The name can have at most 100 characters.";
-  const accounts = await db.select().from(accountTable);
-  if (accounts.some((a) => a.id !== id && a.name.toLowerCase() === name.toLowerCase())) {
-    return `You already have an account called ${name}. Enter another name.`;
-  }
-  return null;
-}
 
 export async function addAccount(_prev: FormState, formData: FormData): Promise<FormState> {
   await requireLogin();
@@ -148,28 +113,37 @@ export async function deleteAccount(accountId: string, confirmedCount: number): 
 // ---------- Transactions ----------
 
 /** Reads and checks the transaction form. `fail` sends the input back so the form keeps what was typed. */
-async function readTransactionForm(formData: FormData) {
-  const accountId = String(formData.get("accountId") ?? "");
-  const [account] = await db.select().from(accountTable).where(eq(accountTable.id, accountId));
-  const type = formData.get("type") === "SELL" ? "SELL" : "BUY";
+async function readTransactionForm(
+  formData: FormData,
+  asset: { type: AssetType; symbol: string; currency: string } | undefined,
+  previous?: typeof transactionTable.$inferSelect,
+) {
+  const { account, isNew, error: accountError } = await readAccount(String(formData.get("accountId") ?? ""), asset?.type);
+  const typeText = String(formData.get("type"));
+  const isReward = typeText === "REWARD" && asset?.type === "CRYPTO";
+  const type = isReward ? "REWARD" : typeText === "SELL" ? "SELL" : "BUY";
   const dateText = String(formData.get("date") ?? "");
   const date = new Date(`${dateText}T00:00:00Z`);
   const numbers = {
     quantity: parseNumber(String(formData.get("quantity") ?? "")),
-    unitPrice: parseNumber(String(formData.get("unitPrice") ?? "")),
-    fee: parseNumber(String(formData.get("fee") ?? "").trim() || "0"),
+    // A reward is free, so the form has no price and fee for it.
+    unitPrice: isReward ? 0 : parseNumber(String(formData.get("unitPrice") ?? "")),
+    fee: isReward ? 0 : parseNumber(String(formData.get("fee") ?? "").trim() || "0"),
   };
   const unclear = (["quantity", "unitPrice", "fee"] as const).find((k) => numbers[k] === "ambiguous");
   const [quantity, unitPrice, fee] = [numbers.quantity, numbers.unitPrice, numbers.fee].map(Number);
+  const currency = isReward ? asset.currency : String(formData.get("currency") ?? asset?.currency);
   const note = String(formData.get("note") ?? "").trim() || null;
 
   const values = Object.fromEntries(
-    ["accountId", "type", "date", "quantity", "unitPrice", "fee", "note"].map((k) => [k, String(formData.get(k) ?? "")]),
+    ["accountId", "type", "date", "quantity", "unitPrice", "fee", "currency", "note"].map((k) => [k, String(formData.get(k) ?? "")]),
   );
   const fail = (error: string): FormState => ({ error, values, at: Date.now() });
 
   let error: string | null = null;
-  if (!account) error = "Choose an account.";
+  if (!asset) error = "This investment no longer exists.";
+  else if (accountError) error = accountError;
+  else if (!paymentCurrencies(asset, BASE_CURRENCY).includes(currency)) error = "Choose what you paid with.";
   else if (Number.isNaN(date.getTime())) error = "Enter a valid date.";
   else if (date.getTime() > Date.now()) error = "The date is in the future.";
   else if (unclear) {
@@ -177,10 +151,25 @@ async function readTransactionForm(formData: FormData) {
     const decimal = values[unclear].trim().replace(",", ".");
     error = `${values[unclear].trim()} can mean two things. Enter ${plain} or ${decimal}.`;
   } else if (!(quantity > 0)) error = "The quantity must be more than 0.";
-  else if (!(unitPrice > 0)) error = "The price must be more than 0.";
+  else if (!isReward && !(unitPrice > 0)) error = "The price must be more than 0.";
   else if (!(fee >= 0)) error = "The fee must be 0 or more.";
 
-  return { data: { accountId, type, date, quantity, unitPrice, fee, note } as const, error, fail };
+  let fxRate = 1;
+  if (!error && previous?.currency === currency && previous.date.getTime() === date.getTime()) {
+    fxRate = previous.fxRate;
+  } else if (!error && asset) {
+    const rate = await getDailyRate(currency, asset.currency, date);
+    if (rate) fxRate = rate;
+    else error = `There is no ${currency} rate for this date. Try again later, or enter the price in ${asset.currency}.`;
+  }
+
+  const accountId = account?.id ?? "";
+  return {
+    data: { accountId, type, date, quantity, unitPrice, fee, currency, fxRate, note } as const,
+    newAccount: isNew ? account : null,
+    error,
+    fail,
+  };
 }
 
 /** All transactions of the same investment, except this one. */
@@ -191,9 +180,42 @@ function otherTransactions(tx: { id: string; assetId: string }) {
     .where(and(eq(transactionTable.assetId, tx.assetId), ne(transactionTable.id, tx.id)));
 }
 
+/** Adds an ETF or coin together with its first transaction. If you already have it, only the transaction is added. */
+export async function addAsset(type: AssetType, symbol: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireLogin();
+  const [existing] = await db.select().from(assetTable).where(and(eq(assetTable.symbol, symbol), eq(assetTable.type, type)));
+  const info = existing ? null : await lookupAsset(symbol, type).catch(() => null);
+  const { data, newAccount, error, fail } = await readTransactionForm(formData, existing ?? (info ? { ...info, type } : undefined));
+  if (!existing && !info) return fail("The details could not be fetched. Please try again in a moment.");
+  if (error) return fail(error);
+
+  const transactions = existing ? await db.select().from(transactionTable).where(eq(transactionTable.assetId, existing.id)) : [];
+  if (data.type === "SELL" && sellsMoreThanHeld([...transactions, data])) {
+    return fail("You are selling more units than you had in this account on that date.");
+  }
+
+  await db.transaction(async (dbTx) => {
+    let assetId = existing?.id;
+    if (info) {
+      const { name, currency, exchange, price, marketTime } = info;
+      const [created] = await dbTx
+        .insert(assetTable)
+        .values({ symbol: info.symbol, name, currency, exchange, type })
+        .returning();
+      assetId = created.id;
+      if (price) await dbTx.insert(quoteTable).values({ assetId, price, currency, marketTime, fetchedAt: new Date() });
+    }
+    if (newAccount) await dbTx.insert(accountTable).values(newAccount);
+    await dbTx.insert(transactionTable).values({ assetId: assetId!, ...data });
+  });
+  revalidatePath("/", "layout");
+  redirect("/");
+}
+
 export async function addTransaction(assetId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   await requireLogin();
-  const { data, error, fail } = await readTransactionForm(formData);
+  const [asset] = await db.select().from(assetTable).where(eq(assetTable.id, assetId));
+  const { data, newAccount, error, fail } = await readTransactionForm(formData, asset);
   if (error) return fail(error);
 
   const existing = await db.select().from(transactionTable).where(eq(transactionTable.assetId, assetId));
@@ -201,18 +223,21 @@ export async function addTransaction(assetId: string, _prev: FormState, formData
     return fail("You are selling more units than you had in this account on that date.");
   }
 
-  await db.insert(transactionTable).values({ assetId, ...data });
+  await db.transaction(async (dbTx) => {
+    if (newAccount) await dbTx.insert(accountTable).values(newAccount);
+    await dbTx.insert(transactionTable).values({ assetId, ...data });
+  });
   revalidatePath("/", "layout");
-  return { ok: true };
+  return { ok: true, at: Date.now() };
 }
 
 export async function updateTransaction(transactionId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   await requireLogin();
-  const { data, error, fail } = await readTransactionForm(formData);
-  if (error) return fail(error);
-
   const [tx] = await db.select().from(transactionTable).where(eq(transactionTable.id, transactionId));
-  if (!tx) return fail("This transaction no longer exists.");
+  if (!tx) return { error: "This transaction no longer exists.", at: Date.now() };
+  const [asset] = await db.select().from(assetTable).where(eq(assetTable.id, tx.assetId));
+  const { data, newAccount, error, fail } = await readTransactionForm(formData, asset, tx);
+  if (error) return fail(error);
 
   // Also check changed buys: a smaller, later or moved buy can leave too few units for an existing sale.
   const others = await otherTransactions(tx);
@@ -220,9 +245,11 @@ export async function updateTransaction(transactionId: string, _prev: FormState,
     return fail("With this change you would sell more units than you had in the account at that time.");
   }
 
-  await db.update(transactionTable).set(data).where(eq(transactionTable.id, transactionId));
+  await db.transaction(async (dbTx) => {
+    if (newAccount) await dbTx.insert(accountTable).values(newAccount);
+    await dbTx.update(transactionTable).set(data).where(eq(transactionTable.id, transactionId));
+  });
   revalidatePath("/", "layout");
-  const [asset] = await db.select().from(assetTable).where(eq(assetTable.id, tx.assetId));
   redirect(asset ? assetPath(asset) : "/");
 }
 

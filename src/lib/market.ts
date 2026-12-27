@@ -2,11 +2,13 @@ import "server-only";
 import { eq, inArray } from "drizzle-orm";
 import YahooFinance from "yahoo-finance2";
 import type { AssetType } from "./asset-types";
+import { getDailyClose, getTickers, lookupCoin, searchCoins } from "./bitvavo";
 import { db } from "./db";
 import { assetTable, fxRateTable, quoteTable } from "./schema";
 
-// Market data from Yahoo Finance, the same free source Ghostfolio uses by default.
-// Prices are cached in the database so pages stay fast and Yahoo is not hit on every visit.
+// ETFs: Yahoo Finance, the same free source Ghostfolio uses by default.
+// Coins: only Bitvavo. Exchange rates between normal currencies: Yahoo.
+// Prices are cached in the database so pages stay fast and the sources are not hit on every visit.
 
 const yf = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
 
@@ -21,18 +23,27 @@ export function normalizePrice(price: number, currency: string) {
   return { price, currency: currency.toUpperCase() };
 }
 
-export type SearchResult = { symbol: string; name: string; exchange: string | null; currency?: string };
-
-const YAHOO_TYPES: Record<AssetType, string> = { ETF: "ETF", CRYPTO: "CRYPTOCURRENCY" };
+export type SearchResult = {
+  symbol: string;
+  name: string;
+  /** ETFs only */
+  exchange?: string | null;
+  /** Coins only */
+  price?: { eur: number; usd: number | null };
+};
 
 /** Search ETFs by ticker, name or ISIN, or coins by ticker or name. */
 export async function searchAssets(query: string, type: AssetType): Promise<SearchResult[]> {
+  if (type === "CRYPTO") {
+    // Bitvavo only has euro prices, so convert them to dollars.
+    const [coins, usdRate] = await Promise.all([searchCoins(query), getFxRate("EUR", "USD")]);
+    return coins.map(({ symbol, name, price }) => ({ symbol, name, price: { eur: price, usd: usdRate && price * usdRate } }));
+  }
+
   const result = await yf.search(query, { quotesCount: 15, newsCount: 0 });
   const found = result.quotes
-    .filter((q) => "symbol" in q && "quoteType" in q && q.quoteType === YAHOO_TYPES[type])
+    .filter((q) => "symbol" in q && "quoteType" in q && q.quoteType === "ETF")
     .map((q) => q as { symbol: string; longname?: string; shortname?: string; exchDisp?: string; exchange?: string });
-  if (type === "CRYPTO") return findCoins(found.map((q) => q.symbol));
-
   return found.map((q) => ({
     symbol: q.symbol,
     name: q.longname ?? q.shortname ?? q.symbol,
@@ -40,37 +51,21 @@ export async function searchAssets(query: string, type: AssetType): Promise<Sear
   }));
 }
 
-/** Yahoo lists a coin once per currency, e.g. BTC-USD. Offer each coin once: in our own currency, or else in USD. */
-async function findCoins(symbols: string[]): Promise<SearchResult[]> {
-  const coins = [...new Set(symbols.map((s) => s.slice(0, s.lastIndexOf("-"))))];
-  if (coins.length === 0) return [];
-  const currencies = [...new Set([BASE_CURRENCY, "USD"])];
-  const quotes = await yf.quote(coins.flatMap((coin) => currencies.map((c) => `${coin}-${c}`)));
-  return coins.flatMap((coin) => {
-    const available = currencies.map((c) => quotes.find((q) => q.symbol === `${coin}-${c}` && q.regularMarketPrice));
-    const q = available.find((x) => x !== undefined);
-    if (!q) return [];
-    const currency = q.currency ?? "USD";
-    return [{ symbol: q.symbol, name: coinName(q.longName ?? q.shortName ?? coin, currency), exchange: null, currency }];
-  });
-}
-
-/** Yahoo calls it "Bitcoin EUR" */
-function coinName(name: string, currency: string) {
-  return name.endsWith(` ${currency}`) ? name.slice(0, -currency.length - 1) : name;
-}
-
 /** Fetch details needed to store a new asset. Throws if the symbol is not of this type. */
 export async function lookupAsset(symbol: string, type: AssetType) {
+  if (type === "CRYPTO") {
+    const coin = await lookupCoin(symbol);
+    if (!coin) throw new Error(`${symbol} is not a coin on Bitvavo`);
+    return { ...coin, exchange: null };
+  }
   const q = await yf.quote(symbol);
-  if (!q || q.quoteType !== YAHOO_TYPES[type]) throw new Error(`${symbol} is not of type ${type}`);
+  if (!q || q.quoteType !== "ETF") throw new Error(`${symbol} is not of type ${type}`);
   const { price, currency } = normalizePrice(q.regularMarketPrice ?? 0, q.currency ?? "EUR");
-  const name = q.longName ?? q.shortName ?? q.symbol;
   return {
     symbol: q.symbol,
-    name: type === "CRYPTO" ? coinName(name, currency) : name,
+    name: q.longName ?? q.shortName ?? q.symbol,
     currency,
-    exchange: type === "CRYPTO" ? null : (q.fullExchangeName ?? q.exchange ?? null),
+    exchange: q.fullExchangeName ?? q.exchange ?? null,
     price,
     marketTime: q.regularMarketTime ?? null,
   };
@@ -80,28 +75,85 @@ export async function lookupAsset(symbol: string, type: AssetType) {
 export async function refreshQuotes(assetIds: string[]) {
   if (assetIds.length === 0) return;
   const assets = await db
-    .select({ id: assetTable.id, symbol: assetTable.symbol, currency: assetTable.currency, fetchedAt: quoteTable.fetchedAt })
+    .select({
+      id: assetTable.id,
+      symbol: assetTable.symbol,
+      currency: assetTable.currency,
+      type: assetTable.type,
+      fetchedAt: quoteTable.fetchedAt,
+    })
     .from(assetTable)
     .leftJoin(quoteTable, eq(quoteTable.assetId, assetTable.id))
     .where(inArray(assetTable.id, assetIds));
   const stale = assets.filter((a) => !a.fetchedAt || Date.now() - a.fetchedAt.getTime() > QUOTE_TTL_MS);
   if (stale.length === 0) return;
 
+  await Promise.all([
+    refreshCoins(stale.filter((a) => a.type === "CRYPTO")),
+    refreshFromYahoo(stale.filter((a) => a.type !== "CRYPTO")),
+  ]);
+}
+
+type StaleAsset = { id: string; symbol: string; currency: string };
+
+async function refreshCoins(coins: StaleAsset[]) {
+  if (coins.length === 0) return;
   try {
-    const quotes = await yf.quote(stale.map((a) => a.symbol));
-    const now = new Date();
+    const tickers = await getTickers();
+    for (const coin of coins) {
+      const ticker = tickers.get(coin.symbol);
+      if (!ticker) continue;
+      const { price, marketTime } = ticker;
+      await saveQuote(coin.id, { price, currency: coin.currency, marketTime, fetchedAt: new Date() });
+    }
+  } catch (error) {
+    console.error("Could not refresh coin prices", error);
+  }
+}
+
+async function refreshFromYahoo(assets: StaleAsset[]) {
+  if (assets.length === 0) return;
+  try {
+    const quotes = await yf.quote(assets.map((a) => a.symbol));
     for (const q of quotes) {
-      const asset = stale.find((a) => a.symbol === q.symbol);
+      const asset = assets.find((a) => a.symbol === q.symbol);
       if (!asset || q.regularMarketPrice == null) continue;
       const { price, currency } = normalizePrice(q.regularMarketPrice, q.currency ?? asset.currency);
-      const data = { price, currency, marketTime: q.regularMarketTime ?? null, fetchedAt: now };
-      await db
-        .insert(quoteTable)
-        .values({ assetId: asset.id, ...data })
-        .onConflictDoUpdate({ target: quoteTable.assetId, set: data });
+      await saveQuote(asset.id, { price, currency, marketTime: q.regularMarketTime ?? null, fetchedAt: new Date() });
     }
   } catch (error) {
     console.error("Could not refresh quotes", error);
+  }
+}
+
+async function saveQuote(assetId: string, data: { price: number; currency: string; marketTime: Date | null; fetchedAt: Date }) {
+  await db
+    .insert(quoteTable)
+    .values({ assetId, ...data })
+    .onConflictDoUpdate({ target: quoteTable.assetId, set: data });
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The rate at the end of a day, or of the last day before it that had one. Null if it cannot be found. */
+export async function getDailyRate(from: string, to: string, date: Date): Promise<number | null> {
+  if (from === to) return 1;
+  const day = date.getTime();
+  if (from === "USDC") return getDailyClose(`${from}-${to}`, date);
+  // Bitvavo does not trade USDT. It follows the dollar, so use the dollar rate.
+  const symbol = `${from === "USDT" ? "USD" : from}${to}=X`;
+  try {
+    const { quotes } = await yf.chart(symbol, {
+      period1: new Date(day - 7 * DAY_MS), // currencies are not traded at the weekend
+      period2: new Date(day + DAY_MS),
+      interval: "1d",
+    });
+    // Yahoo dates currency days from midnight in London, which can be 23:00 UTC the day before.
+    const known = quotes.filter((q) => q.close && q.date.getTime() + 2 * 60 * 60 * 1000 < day + DAY_MS);
+    return known.at(-1)?.close ?? null;
+  } catch (error) {
+    console.error(`Could not fetch the ${symbol} rate`, error);
+    return null;
   }
 }
 

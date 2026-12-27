@@ -8,12 +8,15 @@ The app is made to run on Flux with Orbit, which deploys it from Git.
 
 - Log in with one password (encrypted session cookie)
 - Search for **ETFs** by ticker, name or ISIN (Yahoo Finance) and add them
-- Search for **crypto** by ticker or name and keep track of your coins on their own page
+- Search for **crypto** by ticker or name and add your coins
 - Keep track of several **accounts**, at brokers and crypto exchanges, with their own holdings and totals
 - Add, edit and delete buys and sales, including fees
+- Import your **Bitvavo** history from a CSV file, with a preview and without duplicates
 - See price, value, average buy price, result and share of each investment, with totals in EUR
 
-Transactions use the trading currency of the ETF or coin. Results use the average cost method.
+ETF transactions use the trading currency of the ETF. Coins can also be bought or sold with USDC or USDT; the app
+converts these to euros with the rate of that day. ETF prices come from Yahoo Finance.
+Coins and their prices come from Bitvavo. USDT is not traded there, so it uses the dollar rate. Results use the average cost method.
 
 ## Built with
 

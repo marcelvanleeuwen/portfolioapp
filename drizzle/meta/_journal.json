@@ -29,6 +29,27 @@
       "when": 1798379532585,
       "tag": "0003_crypto",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798380062680,
+      "tag": "0004_payment_currency",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798381771123,
+      "tag": "0005_drop_okx_pair",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798383759365,
+      "tag": "0006_import",
+      "breakpoints": true
     }
   ]
 }

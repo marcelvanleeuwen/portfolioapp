@@ -10,9 +10,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <nav className="flex flex-wrap items-center gap-1">
           <Link href="/" className="mr-4 font-semibold">Portfolio</Link>
           <Link href="/" className="btn-ghost">Overview</Link>
-          <Link href="/crypto" className="btn-ghost">Crypto</Link>
           <Link href="/accounts" className="btn-ghost">Accounts</Link>
           <Link href="/etfs/new" className="btn-ghost">Add ETF</Link>
+          <Link href="/crypto/new" className="btn-ghost">Add crypto</Link>
+          <Link href="/import" className="btn-ghost">Import</Link>
         </nav>
         <form action={logout}>
           <button type="submit" className="btn-ghost">Log out</button>

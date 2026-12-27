@@ -60,3 +60,10 @@ test("rounding errors do not matter for tiny or huge amounts", () => {
   assert.equal(sellsMoreThanHeld([buy("2026-01-01", 0.1, 1), buy("2026-01-01", 0.2, 1), sell("2026-02-01", 0.3, 1)]), false);
   assert.equal(sellsMoreThanHeld([buy("2026-01-01", 0.1, 1), sell("2026-02-01", 0.10000001, 1)]), true);
 });
+
+test("rewards add units without costs", () => {
+  const reward: TradeInput = { accountId: "a", type: "REWARD", date: d("2026-01-02"), quantity: 1, unitPrice: 0, fee: 0 };
+  const p = calculatePosition([buy("2026-01-01", 9, 100), reward]);
+  assert.deepEqual([p.quantity, p.costBasis, p.averagePrice], [10, 900, 90]);
+  assert.equal(sellsMoreThanHeld([buy("2026-01-01", 9, 100), reward, sell("2026-01-02", 10, 100)]), false);
+});

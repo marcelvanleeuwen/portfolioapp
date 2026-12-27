@@ -1,10 +1,13 @@
 import { asc, desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ASSET_TYPES, assetPath, type AssetType } from "@/lib/asset-types";
+import { addTransaction, updateTransaction } from "@/app/actions";
+import { ASSET_TYPES, assetPath, displaySymbol, TRANSACTION_TYPES, type AssetType } from "@/lib/asset-types";
+import { paymentCurrencies } from "@/lib/currencies";
 import { db } from "@/lib/db";
 import { date, dateTime, gainColor, money, number, percent, plainNumber, price } from "@/lib/format";
-import { PLATFORMS } from "@/lib/platforms";
+import { BASE_CURRENCY } from "@/lib/market";
+import { accountOptions } from "@/lib/platforms";
 import { getHolding } from "@/lib/portfolio";
 import { accountTable, transactionTable } from "@/lib/schema";
 import { DeleteAssetButton, DeleteTransactionButton } from "./delete-buttons";
@@ -27,21 +30,24 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
   const accounts = await db.select().from(accountTable).orderBy(asc(accountTable.name));
   const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
 
-  // Suggest the last used account, or else one that fits: a broker for ETFs, an exchange for crypto.
-  const fitting = accounts.find((a) => PLATFORMS.find((p) => p.id === a.platform)?.type === info.platformType);
-  const defaultAccountId = transactions[0]?.accountId ?? fitting?.id;
-
   // ?edit=<transaction id> turns the form into an edit form for that transaction.
   const editing = transactions.find((t) => t.id === edit);
+
+  const { options, defaultAccountId } = accountOptions(
+    accounts,
+    info.platformType,
+    editing?.accountId ?? transactions[0]?.accountId,
+  );
 
   return (
     <main className="space-y-6">
       <div>
-        <Link href={info.listPath} className="text-sm text-zinc-500 hover:underline">← {info.listName}</Link>
+        <Link href="/" className="text-sm text-zinc-500 hover:underline">← Overview</Link>
         <h1 className="mt-2 text-xl font-semibold">{h.name}</h1>
         <p className="text-sm text-zinc-500">
-          {h.symbol}
-          {h.exchange ? ` · ${h.exchange}` : ""} · {h.currency}
+          {displaySymbol(h)}
+          {h.exchange ? ` · ${h.exchange}` : ""}
+          {type === "ETF" ? ` · ${h.currency}` : ""}
           {h.isin ? ` · ${h.isin}` : ""}
         </p>
       </div>
@@ -61,39 +67,28 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
       <div className="grid gap-6 lg:grid-cols-3">
         <section id="transaction" className="card scroll-mt-4 lg:col-span-1">
           <h2 className="mb-4 font-semibold">{editing ? "Edit transaction" : "Add transaction"}</h2>
-          {accounts.length > 0 && !defaultAccountId && (
-            <p className="mb-3 text-sm text-zinc-500">
-              You have no {info.platformType} account yet. <Link href="/accounts" className="underline">Add one</Link>
-            </p>
-          )}
-          {accounts.length === 0 ? (
-            <p className="text-sm text-zinc-500">
-              <Link href="/accounts" className="underline">Add an account</Link> first, for example at your {info.platformType}.
-            </p>
-          ) : (
-            <TransactionForm
-              key={editing?.id ?? "new"}
-              assetId={h.id}
-              accounts={accounts}
-              defaultAccountId={editing?.accountId ?? defaultAccountId}
-              currency={h.currency}
-              lastPrice={h.price}
-              transaction={
-                editing && {
-                  id: editing.id,
-                  values: {
-                    accountId: editing.accountId,
-                    type: editing.type,
-                    date: editing.date.toISOString().slice(0, 10),
-                    quantity: plainNumber(editing.quantity),
-                    unitPrice: plainNumber(editing.unitPrice),
-                    fee: plainNumber(editing.fee),
-                    note: editing.note ?? "",
-                  },
-                }
+          <TransactionForm
+            key={editing?.id ?? "new"}
+            save={editing ? updateTransaction.bind(null, editing.id) : addTransaction.bind(null, h.id)}
+            accounts={options}
+            accountLabel={info.platformType}
+            defaultAccountId={defaultAccountId}
+            currencies={paymentCurrencies(h, BASE_CURRENCY)}
+            canBeReward={type === "CRYPTO"}
+            lastPrice={h.price}
+            initialValues={
+              editing && {
+                accountId: editing.accountId,
+                type: editing.type,
+                date: editing.date.toISOString().slice(0, 10),
+                quantity: plainNumber(editing.quantity),
+                unitPrice: plainNumber(editing.unitPrice),
+                fee: plainNumber(editing.fee),
+                currency: editing.currency,
+                note: editing.note ?? "",
               }
-            />
-          )}
+            }
+          />
           {editing && (
             <Link href={path} scroll={false} className="btn-ghost mt-2 w-full">Cancel</Link>
           )}
@@ -119,7 +114,7 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
               </thead>
               <tbody>
                 {transactions.map((t) => {
-                  const total = t.type === "BUY" ? t.quantity * t.unitPrice + t.fee : t.quantity * t.unitPrice - t.fee;
+                  const total = t.type === "SELL" ? t.quantity * t.unitPrice - t.fee : t.quantity * t.unitPrice + t.fee;
                   return (
                     <tr key={t.id} className={t.id === editing?.id ? "bg-zinc-100 dark:bg-zinc-800" : undefined}>
                       <td>
@@ -128,14 +123,19 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
                       </td>
                       <td>{accountNames.get(t.accountId)}</td>
                       <td>
-                        <span className={t.type === "BUY" ? "text-emerald-600" : "text-rose-600"}>
-                          {t.type === "BUY" ? "Buy" : "Sell"}
+                        <span className={t.type === "SELL" ? "text-rose-600" : "text-emerald-600"}>
+                          {TRANSACTION_TYPES[t.type]}
                         </span>
                       </td>
                       <td className="num">{number(t.quantity)}</td>
-                      <td className="num">{price(t.unitPrice, h.currency)}</td>
-                      <td className="num">{money(t.fee, h.currency)}</td>
-                      <td className="num">{money(total, h.currency)}</td>
+                      <td className="num">{t.type === "REWARD" ? "–" : price(t.unitPrice, t.currency)}</td>
+                      <td className="num">{t.type === "REWARD" ? "–" : money(t.fee, t.currency)}</td>
+                      <td className="num">
+                        {t.type === "REWARD" ? "free" : money(total, t.currency)}
+                        {t.currency !== h.currency && (
+                          <div className="text-xs text-zinc-500">{money(total * t.fxRate, h.currency)}</div>
+                        )}
+                      </td>
                       <td className="text-right whitespace-nowrap">
                         <Link href={`${path}?edit=${t.id}#transaction`} className="btn-ghost px-2 py-1 text-xs">
                           Edit

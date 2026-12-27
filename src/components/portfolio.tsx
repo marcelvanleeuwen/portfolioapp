@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { assetPath } from "@/lib/asset-types";
+import { assetPath, displaySymbol } from "@/lib/asset-types";
 import { dateTime, gainColor, money, number, percent, price } from "@/lib/format";
 import type { Holding, PortfolioSummary } from "@/lib/portfolio";
 
@@ -50,7 +50,7 @@ export function HoldingsTable({ holdings, summary: p }: { holdings: Holding[]; s
             <td>
               <Link href={assetPath(h)} className="font-medium hover:underline">{h.name}</Link>
               <div className="text-xs text-zinc-500">
-                {h.symbol}
+                {displaySymbol(h)}
                 {h.exchange ? ` · ${h.exchange}` : ""}
               </div>
             </td>
@@ -84,7 +84,7 @@ export function ClosedHoldings({ holdings }: { holdings: Holding[] }) {
         {holdings.map((h) => (
           <li key={h.id}>
             <Link href={assetPath(h)} className="hover:underline">{h.name}</Link>{" "}
-            <span className="text-zinc-500">({h.symbol})</span>
+            <span className="text-zinc-500">({displaySymbol(h)})</span>
             {h.transactionCount > 0 && (
               <span className={`ml-2 ${gainColor(h.realizedGain)}`}>
                 realised {money(h.realizedGain, h.currency)}

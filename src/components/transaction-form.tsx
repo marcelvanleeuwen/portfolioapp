@@ -1,44 +1,48 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
-import { addTransaction, updateTransaction, type FormState } from "@/app/actions";
+import { useActionState, useState } from "react";
+import type { FormState } from "@/app/actions";
 import { plainNumber } from "@/lib/format";
 
 export function TransactionForm({
-  assetId,
+  save,
   accounts,
+  accountLabel,
   defaultAccountId,
-  currency,
+  currencies,
+  canBeReward = false,
   lastPrice,
-  transaction,
+  initialValues,
 }: {
-  assetId: string;
+  /** Server action that stores the transaction */
+  save: (prev: FormState, formData: FormData) => Promise<FormState>;
   accounts: { id: string; name: string }[];
+  /** "broker" or "exchange" */
+  accountLabel: string;
   /** Without this, the user has to choose */
   defaultAccountId?: string;
-  currency: string;
+  /** What you can pay with. The first one is the currency of the investment. */
+  currencies: string[];
+  /** Coins can also be received for free, e.g. from staking */
+  canBeReward?: boolean;
+  /** In the currency of the investment */
   lastPrice: number | null;
-  /** Set to edit this transaction instead of adding a new one */
-  transaction?: { id: string; values: Record<string, string> };
+  /** The current values if this edits a transaction */
+  initialValues?: Record<string, string>;
 }) {
-  const [state, action, pending] = useActionState<FormState, FormData>(
-    transaction ? updateTransaction.bind(null, transaction.id) : addTransaction.bind(null, assetId),
-    {},
-  );
-  const formRef = useRef<HTMLFormElement>(null);
+  const [state, action, pending] = useActionState<FormState, FormData>(save, {});
   const today = new Date().toISOString().slice(0, 10);
-  const v = state.values ?? transaction?.values ?? {};
-
-  useEffect(() => {
-    if (state.ok) formRef.current?.reset();
-  }, [state]);
+  const [currency, setCurrency] = useState(initialValues?.currency ?? currencies[0]);
+  const [type, setType] = useState(initialValues?.type ?? "BUY");
+  const isReward = type === "REWARD";
+  const v = state.values ?? initialValues ?? {};
 
   return (
-    <form ref={formRef} key={state.at ?? 0} action={action} className="space-y-3">
+    <form key={state.at ?? 0} action={action} className="space-y-3">
       <div>
-        <label htmlFor="accountId" className="label">Account</label>
+        <label htmlFor="accountId" className="label capitalize">{accountLabel}</label>
         <select id="accountId" name="accountId" required className="input" defaultValue={v.accountId ?? defaultAccountId ?? ""}>
-          {!defaultAccountId && <option value="" disabled>Choose an account</option>}
+          {!defaultAccountId && <option value="" disabled>Choose {accountLabel === "exchange" ? "an exchange" : "a broker"}</option>}
           {accounts.map((a) => (
             <option key={a.id} value={a.id}>{a.name}</option>
           ))}
@@ -47,9 +51,10 @@ export function TransactionForm({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="type" className="label">Type</label>
-          <select id="type" name="type" className="input" defaultValue={v.type ?? "BUY"}>
+          <select id="type" name="type" className="input" value={type} onChange={(e) => setType(e.target.value)}>
             <option value="BUY">Buy</option>
             <option value="SELL">Sell</option>
+            {canBeReward && <option value="REWARD">Reward (free)</option>}
           </select>
         </div>
         <div>
@@ -57,28 +62,48 @@ export function TransactionForm({
           <input id="date" name="date" type="date" max={today} defaultValue={v.date ?? today} required className="input" />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      {currencies.length > 1 && !isReward && (
+        <div>
+          <label htmlFor="currency" className="label">Paid with</label>
+          <select
+            id="currency"
+            name="currency"
+            value={currency}
+            onChange={(e) => setCurrency(e.target.value)}
+            className="input"
+          >
+            {currencies.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div className={isReward ? undefined : "grid grid-cols-2 gap-3"}>
         <div>
           <label htmlFor="quantity" className="label">Quantity</label>
           <input id="quantity" name="quantity" inputMode="decimal" required placeholder="10" defaultValue={v.quantity} className="input" />
         </div>
+        {!isReward && (
+          <div>
+            <label htmlFor="unitPrice" className="label">Price per unit ({currency})</label>
+            <input
+              id="unitPrice"
+              name="unitPrice"
+              inputMode="decimal"
+              required
+              defaultValue={v.unitPrice}
+              placeholder={lastPrice && currency === currencies[0] ? plainNumber(lastPrice) : ""}
+              className="input"
+            />
+          </div>
+        )}
+      </div>
+      {!isReward && (
         <div>
-          <label htmlFor="unitPrice" className="label">Price per unit ({currency})</label>
-          <input
-            id="unitPrice"
-            name="unitPrice"
-            inputMode="decimal"
-            required
-            defaultValue={v.unitPrice}
-            placeholder={lastPrice ? plainNumber(lastPrice) : ""}
-            className="input"
-          />
+          <label htmlFor="fee" className="label">Transaction fee ({currency})</label>
+          <input id="fee" name="fee" inputMode="decimal" placeholder="0" defaultValue={v.fee} className="input" />
         </div>
-      </div>
-      <div>
-        <label htmlFor="fee" className="label">Transaction fee ({currency})</label>
-        <input id="fee" name="fee" inputMode="decimal" placeholder="0" defaultValue={v.fee} className="input" />
-      </div>
+      )}
       <div>
         <label htmlFor="note" className="label">Note (optional)</label>
         <input id="note" name="note" maxLength={200} defaultValue={v.note} className="input" />
