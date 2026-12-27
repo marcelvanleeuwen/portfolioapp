@@ -1,0 +1,70 @@
+// Data model for the portfolio app.
+// Inspired by Ghostfolio (SymbolProfile, Order, MarketData), written from scratch.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AssetType {
+  ETF
+}
+
+enum TransactionType {
+  BUY
+  SELL
+}
+
+/// An investment you hold, e.g. an ETF listed on one exchange.
+model Asset {
+  id           String        @id @default(cuid())
+  /// Yahoo Finance symbol, e.g. VWCE.DE
+  symbol       String        @unique
+  name         String
+  isin         String?
+  /// Trading currency (ISO code, GBp is stored as GBP)
+  currency     String
+  exchange     String?
+  type         AssetType     @default(ETF)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  transactions Transaction[]
+  quote        Quote?
+}
+
+/// A buy or sell. Prices and fees are in the asset's trading currency.
+model Transaction {
+  id        String          @id @default(cuid())
+  assetId   String
+  asset     Asset           @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  type      TransactionType
+  date      DateTime        @db.Date
+  quantity  Float
+  unitPrice Float
+  fee       Float           @default(0)
+  note      String?
+  createdAt DateTime        @default(now())
+
+  @@index([assetId, date])
+}
+
+/// Latest known market price per asset (cache of Yahoo Finance).
+model Quote {
+  assetId    String    @id
+  asset      Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  price      Float
+  currency   String
+  marketTime DateTime?
+  fetchedAt  DateTime
+}
+
+/// Latest known exchange rate, e.g. pair "USDEUR" = how many EUR for 1 USD.
+model FxRate {
+  pair      String   @id
+  rate      Float
+  fetchedAt DateTime
+}
