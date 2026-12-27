@@ -6,7 +6,9 @@ const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 function createClient() {
   const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) throw new Error("DATABASE_URL is not set");
+  // `next build` loads this file but never queries, so the build works without a database.
+  const building = process.env.NEXT_PHASE === "phase-production-build";
+  if (!connectionString && !building) throw new Error("DATABASE_URL is not set");
   return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 }
 

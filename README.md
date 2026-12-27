@@ -30,32 +30,25 @@ npm run dev                           # http://localhost:3000
 
 Controles: `npm test` (rekenlogica), `npm run typecheck`, `npm run lint`.
 
-## Deploy op Flux (Enterprise)
+## Deploy op Flux Orbit
 
-Eén Enterprise-app met twee componenten. Enterprise is nodig: zonder Enterprise zijn
-omgevingsvariabelen (wachtwoorden!) openbaar leesbaar via de FluxCloud-API.
+Via [orbit.runonflux.com](https://orbit.runonflux.com): repository koppelen, branch `main`, en een
+PostgreSQL-database. Draai de app als Enterprise: anders kunnen omgevingsvariabelen (wachtwoorden!)
+openbaar leesbaar zijn.
 
-**Component 1: database**
-- Image: `postgres:17`
-- Env: `POSTGRES_USER=portfolio`, `POSTGRES_PASSWORD=<sterk wachtwoord>`, `POSTGRES_DB=portfolio`
-- Container data: `g:/var/lib/postgresql/data` (primary/standby: één node schrijft, de rest houdt een kopie bij)
-- Poort: 5432 alleen intern, niet openbaar maken
+Omgevingsvariabelen (zie `.env.example`):
+- `APP_PORT=3000`, `NODE_VERSION=24`, `BASE_CURRENCY=EUR`
+- `DATABASE_URL`
+- `APP_PASSWORD_HASH`, `SESSION_SECRET`, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`
 
-**Component 2: app**
-- Image: `runonflux/orbit:latest`
-- Env:
-  - `GIT_REPO_URL=https://github.com/marcelvanleeuwen/portfolioapp`
-  - `GIT_TOKEN` is niet nodig: de repository is openbaar
-  - `APP_PORT=3000`
-  - `NODE_VERSION=24`
-  - `POLLING_INTERVAL=300` (of een GitHub-webhook met `WEBHOOK_SECRET`)
-  - `DATABASE_URL=postgresql://portfolio:<wachtwoord>@<database-host>:5432/portfolio`
-  - `APP_PASSWORD_HASH`, `SESSION_SECRET`, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` (zie `.env.example`)
-  - `BASE_CURRENCY=EUR`
-- Health check: `GET /` geeft een redirect (3xx), dat telt als gezond. `/api/health` geeft `{"status":"ok"}`.
-- `pre-deploy.sh` draait de databasemigraties voordat de nieuwe versie start.
+Goed om te weten:
+- Orbit kopieert bij Next.js alleen de build naar de release. `flux.json` zorgt dat ook `prisma/` en
+  `scripts/` meegaan.
+- `npm start` (`scripts/start.mjs`) start de webserver en draait de databasemigraties, met een nieuwe
+  poging elke 10 seconden zolang dat mislukt. Bewust geen `pre-deploy.sh`: Orbit negeert fouten daarin.
+- Health check: `GET /` geeft een redirect (3xx), dat telt als gezond. Dit zegt niets over de database;
+  kijk daarvoor in de app-log.
 
 **Nog te testen op Flux**
-- Of Orbit als Enterprise-app kan draaien.
-- Welke hostnaam de app gebruikt om de database-component te bereiken (`<database-host>` hierboven).
-- Of Orbit ook devDependencies installeert (TypeScript is nodig voor de build).
+- Of de database-add-on PostgreSQL biedt, en hoe de app die bereikt.
+- Of de gegevens een wissel naar een andere node doorstaan.
