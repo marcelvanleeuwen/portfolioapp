@@ -72,6 +72,12 @@ export async function lookupAsset(symbol: string, type: AssetType) {
   }
   const q = await yf.quote(symbol);
   if (!q || q.quoteType !== "ETF") throw new Error(`${symbol} is not of type ${type}`);
+  return describeQuote(q);
+}
+
+type YahooQuote = Awaited<ReturnType<typeof yf.quote>>;
+
+function describeQuote(q: YahooQuote) {
   const { price, currency } = normalizePrice(q.regularMarketPrice ?? 0, q.currency ?? "EUR");
   return {
     symbol: q.symbol,
@@ -81,6 +87,49 @@ export async function lookupAsset(symbol: string, type: AssetType) {
     price,
     marketTime: q.regularMarketTime ?? null,
   };
+}
+
+/** The one with the most words in common, or else undefined. Brokers shorten words: "VANG" is Vanguard. */
+function bestName(options: YahooQuote[], description: string) {
+  const wordsOf = (text: string) => text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
+  const scored = options.map((option) => {
+    const names = wordsOf(option.longName ?? option.shortName ?? "");
+    const score = wordsOf(description).filter((w) => names.some((n) => n.startsWith(w) || w.startsWith(n))).length;
+    return { option, score };
+  });
+  const best = Math.max(0, ...scored.map((s) => s.score));
+  return best > 0 ? scored.find((s) => s.score === best)!.option : undefined;
+}
+
+export type EtfToFind = { key: string; symbols: string[]; isin: string | null; currency: string; description?: string };
+
+/**
+ * Finds ETFs by their possible Yahoo symbols, or else by ISIN. The currency must be the same, because one ETF can be
+ * listed in several. With a description, the symbols are guesses and the name that fits best wins. What is not found, or is not an ETF, is left out. Throws if Yahoo cannot be reached.
+ */
+export async function findEtfs(wanted: EtfToFind[]) {
+  const found = new Map<string, ReturnType<typeof describeQuote>>();
+  const quote = async (symbols: string[]) => (symbols.length > 0 ? await yf.quote([...new Set(symbols)]) : []);
+
+  const bySymbol = await quote(wanted.flatMap((w) => w.symbols));
+  for (const { key, symbols, isin, currency, description } of wanted) {
+    const matches = (quotes: typeof bySymbol, own: string[]) =>
+      own
+        .map((symbol) => quotes.find((q) => q.symbol === symbol))
+        .filter((q) => q != null)
+        .filter((q) => describeQuote(q).currency === currency);
+    let options = matches(bySymbol, symbols);
+    if (options.length === 0 && isin) {
+      const { quotes } = await yf.search(isin, { quotesCount: 15, newsCount: 0 });
+      const listed = quotes.flatMap((q) => ("symbol" in q && typeof q.symbol === "string" ? [q.symbol] : []));
+      options = matches(await quote(listed), listed);
+    }
+    // Look at the best name first: a share must not turn into an ETF with the same ticker elsewhere.
+    const best = description == null ? options : [bestName(options, description)];
+    const etf = best.find((q) => q?.quoteType === "ETF");
+    if (etf) found.set(key, describeQuote(etf));
+  }
+  return found;
 }
 
 /** Make sure every asset has a fresh price. Failures keep the last known price. */

@@ -1,5 +1,6 @@
 // Reads the transaction history that you can export from Bitvavo as CSV. No database, no network.
 
+import { parseCsv } from "./csv.ts";
 import { isDate } from "./format.ts";
 
 export type ImportedTrade = {
@@ -104,33 +105,4 @@ function findCancelledWithdrawals(rows: ((column: string) => string)[]): Set<num
 /** Exports always use a decimal point. */
 function toNumber(text: string) {
   return /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text) ? Number(text) : NaN;
-}
-
-/** Splits CSV text into cells. Supports quotes, and a comma or semicolon between cells. */
-function parseCsv(text: string): string[][] {
-  const input = text.replace(/^\uFEFF/, "");
-  const firstLine = input.slice(0, input.search(/[\r\n]|$/));
-  const separator = firstLine.split(";").length > firstLine.split(",").length ? ";" : ",";
-  const rows: string[][] = [];
-  let [row, cell, quoted]: [string[], string, boolean] = [[], "", false];
-  const endRow = () => {
-    row.push(cell);
-    if (row.some((c) => c !== "")) rows.push(row);
-    [row, cell] = [[], ""];
-  };
-  for (let i = 0; i < input.length; i++) {
-    const c = input[i];
-    if (quoted) {
-      if (c !== '"') cell += c;
-      else if (input[i + 1] === '"') cell += input[++i];
-      else quoted = false;
-    } else if (c === '"') quoted = true;
-    else if (c === separator) {
-      row.push(cell);
-      cell = "";
-    } else if (c === "\n") endRow();
-    else if (c !== "\r") cell += c;
-  }
-  endRow();
-  return rows;
 }

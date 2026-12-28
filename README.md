@@ -12,6 +12,9 @@ The app is made to run on Flux with Orbit, which deploys it from Git.
 - Keep track of several **accounts**, at brokers and crypto exchanges, with their own holdings and totals
 - Add, edit and delete buys and sales, including fees
 - Import your **Bitvavo** history from a CSV file, with a preview and without duplicates
+- Import your **OKX** spot trades and rewards from the trading and funding history (CSV, in English)
+- Import your **Mexem** ETF trades from a transaction history or activity statement (CSV, in English). Dividends and shares are not imported
+- Download a **backup** of everything you entered, and restore it (page Backup). Restoring only adds what is missing
 - See price, value, average buy price, result and share of each investment, with totals in EUR
 
 ETF transactions use the trading currency of the ETF. Coins can also be bought or sold with USDC or USDT; the app

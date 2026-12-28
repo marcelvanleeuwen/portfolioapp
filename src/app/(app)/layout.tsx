@@ -14,6 +14,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           <Link href="/etfs/new" className="btn-ghost">Add ETF</Link>
           <Link href="/crypto/new" className="btn-ghost">Add crypto</Link>
           <Link href="/import" className="btn-ghost">Import</Link>
+          <Link href="/backup" className="btn-ghost">Backup</Link>
         </nav>
         <form action={logout}>
           <button type="submit" className="btn-ghost">Log out</button>

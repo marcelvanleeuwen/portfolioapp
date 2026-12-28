@@ -14,8 +14,8 @@ function gitCommit(): string | null {
 const nextConfig: NextConfig = {
   generateBuildId: async () => gitCommit(),
   poweredByHeader: false,
-  // Room for a CSV import. The default is 1 MB.
-  experimental: { serverActions: { bodySizeLimit: "4mb" } },
+  // Room for a CSV import and for restoring a backup (see MAX_BACKUP_BYTES). The default is 1 MB.
+  experimental: { serverActions: { bodySizeLimit: "9mb" } },
   turbopack: {
     rules: {
       "*.css": {
