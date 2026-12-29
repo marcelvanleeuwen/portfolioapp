@@ -24,14 +24,16 @@ export type OkxExport = {
   trades: OkxTrade[];
   /** Coins that were moved from or to another wallet */
   transfers: { date: string; coin: string; quantity: number }[];
-  /** Moves within OKX, and money: euros, dollars, USDC and USDT */
+  /** Moves within OKX, and money: euros, dollars, USDC, USDT and USDG */
   skipped: number;
   /** Lines that are not understood, in words */
   problems: string[];
 };
 
 /** The app sees these as money to pay with, not as investments. */
-const MONEY = ["EUR", "USD", "USDC", "USDT"];
+const MONEY = ["EUR", "USD", "USDC", "USDT", "USDG"];
+
+const TO_WALLET = "transfer from exchange to smart wallet";
 
 type Row = (column: string) => string;
 
@@ -141,8 +143,8 @@ function readFunding(rows: Row[], offset: number | null, result: OkxExport) {
 
     if (MONEY.includes(coin) || isInternal(type)) result.skipped++;
     else if (!isDate(date) || !id || !coin || !(Math.abs(amount) > 0)) problem("date or amount cannot be read");
-    else if (["deposit", "withdrawal", "received", "sent"].includes(type)) {
-      const isOut = type === "withdrawal" || type === "sent";
+    else if (["deposit", "withdrawal", "received", "sent", TO_WALLET].includes(type)) {
+      const isOut = ["withdrawal", "sent", TO_WALLET].includes(type);
       result.transfers.push({ date, coin, quantity: isOut ? -Math.abs(amount) : Math.abs(amount) });
     } else if (amount > 0 && /yield|earning|reward|interest|distribution|airdrop|rebate|bonus|dust/.test(type)) {
       result.trades.push({ externalId: `okx:${id}`, type: "REWARD", date, coin, quantity: amount, unitPrice: 0, fee: 0, currency: null });
@@ -150,10 +152,10 @@ function readFunding(rows: Row[], offset: number | null, result: OkxExport) {
   }
 }
 
-/** To and from the trading account, and in and out of staking or savings: the coins stay yours. */
+/** To and from the trading account or a sub-account, and in and out of staking or savings: the coins stay yours. */
 function isInternal(type: string) {
   if (type.includes("dust")) return false;
-  return /subscription|redemption|redeem|unstake|^stake$|^(to|from) |^transfer (in|out)$/.test(type);
+  return /subscription|redemption|redeem|unstake|sub-account|^stake$|^(to|from) |^transfer (in|out)$/.test(type);
 }
 
 /** Minutes ahead of UTC, if the lines above the header have the time zone of the export. */

@@ -103,7 +103,7 @@ function readOkx(csv: string): ParsedFile {
   const notes: Note[] = [];
   if (skipped > 0) {
     notes.push({
-      text: `${skipped} lines skipped: moves within OKX, such as staking, and everything between euros, dollars, USDC and USDT. The app sees those as money.`,
+      text: `${skipped} lines skipped: moves within OKX, such as staking, and everything between euros, dollars, USDC, USDT and USDG. The app sees those as money.`,
     });
   }
   if (transfers.length > 0) {

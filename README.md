@@ -17,9 +17,9 @@ The app is made to run on Flux with Orbit, which deploys it from Git.
 - Download a **backup** of everything you entered, and restore it (page Backup). Restoring only adds what is missing
 - See price, value, average buy price, result and share of each investment, with totals in EUR
 
-ETF transactions use the trading currency of the ETF. Coins can also be bought or sold with USDC or USDT; the app
+ETF transactions use the trading currency of the ETF. Coins can also be bought or sold with USDC, USDT or USDG; the app
 converts these to euros with the rate of that day. ETF prices come from Yahoo Finance.
-Coins and their prices come from Bitvavo. USDT is not traded there, so it uses the dollar rate. Results use the average cost method.
+Coins and their prices come from Bitvavo. USDT and USDG are not traded there, so they use the dollar rate. Results use the average cost method.
 
 ## Built with
 

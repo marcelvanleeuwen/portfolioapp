@@ -83,6 +83,19 @@ test("reads rewards and transfers from the funding history", () => {
   assert.deepEqual([skipped, problems.length], [4, 1]);
 });
 
+test("knows sub-accounts, the smart wallet and USDG", () => {
+  const { transfers, skipped, problems } = read(
+    "UID:1,Account Type:Main,Time Zone:UTC+8",
+    FUNDING + ",Amount-USD",
+    "1,2026-01-01 10:00:00,Transferred to sub-account,-0.1,0.1,0,BTC,-1",
+    "2,2026-01-02 10:00:00,Received from sub-account,0.1,0,0.1,BTC,1",
+    "3,2026-01-03 10:00:00,Transfer from exchange to smart wallet,-50,50,0,USDG,-50",
+    "4,2026-01-04 10:00:00,Transfer from exchange to smart wallet,-0.1,0.1,0,BTC,-1",
+  );
+  assert.deepEqual(transfers, [{ date: "2026-01-04", coin: "BTC", quantity: -0.1 }]);
+  assert.deepEqual([skipped, problems], [3, []]);
+});
+
 test("refuses other files", () => {
   assert.throws(() => parseOkxCsv("a,b\n1,2"), /not a Trading History/);
   assert.throws(() => parseOkxCsv(""), /not a Trading History/);

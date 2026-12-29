@@ -210,8 +210,8 @@ export async function getDailyRate(from: string, to: string, date: Date): Promis
   if (from === to) return 1;
   const day = date.getTime();
   if (from === "USDC") return getDailyClose(`${from}-${to}`, date);
-  // Bitvavo does not trade USDT. It follows the dollar, so use the dollar rate.
-  const symbol = `${from === "USDT" ? "USD" : from}${to}=X`;
+  // Bitvavo does not trade these. They follow the dollar, so use the dollar rate.
+  const symbol = `${["USDT", "USDG"].includes(from) ? "USD" : from}${to}=X`;
   try {
     const { quotes } = await yf.chart(symbol, {
       period1: new Date(day - 7 * DAY_MS), // currencies are not traded at the weekend
