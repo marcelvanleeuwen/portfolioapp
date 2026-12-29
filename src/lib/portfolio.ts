@@ -132,17 +132,17 @@ function summarize(holdings: Holding[]): PortfolioSummary {
   let realizedGain = 0;
   let incomplete = false;
   for (const h of holdings) {
-    if (h.quantity === 0 && h.fxRate != null) {
-      realizedGain += h.realizedGain * h.fxRate;
-      continue;
-    }
-    if (h.valueBase == null || h.costBasisBase == null || h.fxRate == null) {
+    // What was already earned or lost does not depend on the price of today.
+    if (h.fxRate != null) realizedGain += h.realizedGain * h.fxRate;
+    else if (h.realizedGain !== 0) incomplete = true;
+    if (h.quantity === 0) continue;
+
+    if (h.valueBase == null || h.costBasisBase == null) {
       incomplete = true;
       continue;
     }
     totalValue += h.valueBase;
     totalCost += h.costBasisBase;
-    realizedGain += h.realizedGain * h.fxRate;
   }
   const totalGain = totalValue - totalCost;
 

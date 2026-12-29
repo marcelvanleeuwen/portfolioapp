@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { ImportError, previewImport, runImport, type ImportPreview } from "@/lib/import";
+import { logError } from "@/lib/log";
 import { requireLogin } from "@/lib/session";
 
 async function readForm(formData: FormData) {
@@ -12,7 +13,7 @@ async function readForm(formData: FormData) {
 
 function describe(error: unknown) {
   if (error instanceof ImportError) return error.message;
-  console.error("Import failed", error);
+  logError("Import failed", error);
   return "The import failed. Nothing was saved. Please try again.";
 }
 

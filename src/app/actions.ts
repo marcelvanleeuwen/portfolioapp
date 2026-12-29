@@ -9,6 +9,7 @@ import { paymentCurrencies } from "@/lib/currencies";
 import { db } from "@/lib/db";
 import { isDate, today } from "@/lib/format";
 import { sellsMoreThanHeld } from "@/lib/holdings";
+import { withoutValues } from "@/lib/log";
 import { BASE_CURRENCY, getDailyRate, lookupAsset } from "@/lib/market";
 import { parseNumber } from "@/lib/parse-number";
 import { verifyPassword } from "@/lib/password";
@@ -55,7 +56,7 @@ export async function updateIsin(assetId: string, _prev: FormState, formData: Fo
   await requireLogin();
   const isin = String(formData.get("isin") ?? "").trim().toUpperCase();
   if (isin && !/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(isin)) return { error: "This is not a valid ISIN." };
-  await db.update(assetTable).set({ isin: isin || null }).where(eq(assetTable.id, assetId));
+  await withoutValues(() => db.update(assetTable).set({ isin: isin || null }).where(eq(assetTable.id, assetId)));
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -76,7 +77,7 @@ export async function addAccount(_prev: FormState, formData: FormData): Promise<
   const name = values.name || platform?.name || "";
   const error = platform ? await checkAccountName(name) : "Choose a broker or exchange.";
   if (!platform || error) return { error: error ?? undefined, values, at: Date.now() };
-  await db.insert(accountTable).values({ name, platform: platform.id });
+  await withoutValues(() => db.insert(accountTable).values({ name, platform: platform.id }));
   revalidatePath("/", "layout");
   return { ok: true, at: Date.now() };
 }
@@ -86,7 +87,7 @@ export async function renameAccount(accountId: string, _prev: FormState, formDat
   const name = String(formData.get("name") ?? "").trim();
   const error = await checkAccountName(name, accountId);
   if (error) return { error, values: { name }, at: Date.now() };
-  await db.update(accountTable).set({ name }).where(eq(accountTable.id, accountId));
+  await withoutValues(() => db.update(accountTable).set({ name }).where(eq(accountTable.id, accountId)));
   revalidatePath("/", "layout");
   return { ok: true, values: { name }, at: Date.now() };
 }
@@ -192,20 +193,22 @@ export async function addAsset(type: AssetType, symbol: string, _prev: FormState
     return fail("You are selling more units than you had in this account on that date.");
   }
 
-  await db.transaction(async (dbTx) => {
-    let assetId = existing?.id;
-    if (info) {
-      const { name, currency, exchange, price, marketTime } = info;
-      const [created] = await dbTx
-        .insert(assetTable)
-        .values({ symbol: info.symbol, name, currency, exchange, type })
-        .returning();
-      assetId = created.id;
-      if (price) await dbTx.insert(quoteTable).values({ assetId, price, currency, marketTime, fetchedAt: new Date() });
-    }
-    if (newAccount) await dbTx.insert(accountTable).values(newAccount);
-    await dbTx.insert(transactionTable).values({ assetId: assetId!, ...data });
-  });
+  await withoutValues(() =>
+    db.transaction(async (dbTx) => {
+      let assetId = existing?.id;
+      if (info) {
+        const { name, currency, exchange, price, marketTime } = info;
+        const [created] = await dbTx
+          .insert(assetTable)
+          .values({ symbol: info.symbol, name, currency, exchange, type })
+          .returning();
+        assetId = created.id;
+        if (price) await dbTx.insert(quoteTable).values({ assetId, price, currency, marketTime, fetchedAt: new Date() });
+      }
+      if (newAccount) await dbTx.insert(accountTable).values(newAccount);
+      await dbTx.insert(transactionTable).values({ assetId: assetId!, ...data });
+    }),
+  );
   revalidatePath("/", "layout");
   redirect("/");
 }
@@ -221,10 +224,12 @@ export async function addTransaction(assetId: string, _prev: FormState, formData
     return fail("You are selling more units than you had in this account on that date.");
   }
 
-  await db.transaction(async (dbTx) => {
-    if (newAccount) await dbTx.insert(accountTable).values(newAccount);
-    await dbTx.insert(transactionTable).values({ assetId, ...data });
-  });
+  await withoutValues(() =>
+    db.transaction(async (dbTx) => {
+      if (newAccount) await dbTx.insert(accountTable).values(newAccount);
+      await dbTx.insert(transactionTable).values({ assetId, ...data });
+    }),
+  );
   revalidatePath("/", "layout");
   return { ok: true, at: Date.now() };
 }
@@ -243,10 +248,12 @@ export async function updateTransaction(transactionId: string, _prev: FormState,
     return fail("With this change you would sell more units than you had in the account at that time.");
   }
 
-  await db.transaction(async (dbTx) => {
-    if (newAccount) await dbTx.insert(accountTable).values(newAccount);
-    await dbTx.update(transactionTable).set(data).where(eq(transactionTable.id, transactionId));
-  });
+  await withoutValues(() =>
+    db.transaction(async (dbTx) => {
+      if (newAccount) await dbTx.insert(accountTable).values(newAccount);
+      await dbTx.update(transactionTable).set(data).where(eq(transactionTable.id, transactionId));
+    }),
+  );
   revalidatePath("/", "layout");
   redirect(asset ? assetPath(asset) : "/");
 }

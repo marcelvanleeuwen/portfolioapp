@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { BackupError, MAX_BACKUP_BYTES, parseBackup } from "@/lib/backup";
 import { restoreBackup } from "@/lib/backup-store";
+import { logError } from "@/lib/log";
 import { requireLogin } from "@/lib/session";
 
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -23,7 +24,7 @@ export async function importBackup(formData: FormData): Promise<{ message?: stri
     };
   } catch (error) {
     if (error instanceof BackupError) return { error: error.message };
-    console.error("Restoring a backup failed", error);
+    logError("Restoring a backup failed", error);
     return { error: "Restoring failed. Nothing was saved. Please try again." };
   }
 }

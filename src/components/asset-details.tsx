@@ -16,18 +16,20 @@ import { TransactionForm } from "./transaction-form";
 
 /** One investment with its transactions. The page that shows this must check the login first. */
 export async function AssetDetails({ id, type, edit }: { id: string; type: AssetType; edit?: string | string[] }) {
-  const h = await getHolding(id);
+  // At the same time: getHolding can wait for a price source.
+  const [h, transactions, accounts] = await Promise.all([
+    getHolding(id),
+    db
+      .select()
+      .from(transactionTable)
+      .where(eq(transactionTable.assetId, id))
+      .orderBy(desc(transactionTable.date), desc(transactionTable.createdAt)),
+    db.select().from(accountTable).orderBy(asc(accountTable.name)),
+  ]);
   if (!h || h.type !== type) notFound();
   const info = ASSET_TYPES[type];
   const path = assetPath(h);
 
-  const transactions = await db
-    .select()
-    .from(transactionTable)
-    .where(eq(transactionTable.assetId, id))
-    .orderBy(desc(transactionTable.date), desc(transactionTable.createdAt));
-
-  const accounts = await db.select().from(accountTable).orderBy(asc(accountTable.name));
   const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
 
   // ?edit=<transaction id> turns the form into an edit form for that transaction.

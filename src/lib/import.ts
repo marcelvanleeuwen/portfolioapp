@@ -277,13 +277,21 @@ export async function runImport(csv: string, accountOption: string, chosenIds: S
 
   // Rates are only needed for trades that were paid in another currency than that of the investment.
   const rates = new Map<string, number>();
-  for (const { trade, target } of chosen) {
-    const { currency, date } = trade;
-    const key = `${currency} ${date}`;
-    if (!currency || currency === currencyOf(target) || rates.has(key)) continue;
-    const rate = await getDailyRate(currency, currencyOf(target), toDate(date));
-    if (!rate) throw new ImportError(`There is no ${currency} rate for ${date}. Leave out that transaction, or try again later.`);
-    rates.set(key, rate);
+  // With the currency of the investment: the same payment currency on the same day has another rate to each one.
+  const rateKey = (t: Trade, target: Target) => `${t.currency} ${currencyOf(target)} ${t.date}`;
+  const paidInOther = chosen.filter(({ trade, target }) => trade.currency && trade.currency !== currencyOf(target));
+  const needed = [...new Map(paidInOther.map((c) => [rateKey(c.trade, c.target), c])).entries()];
+  // A few at the same time: one by one is slow for a large file, all at once is too much for the price source.
+  for (let i = 0; i < needed.length; i += 10) {
+    await Promise.all(
+      needed.slice(i, i + 10).map(async ([key, { trade, target }]) => {
+        const rate = await getDailyRate(trade.currency!, currencyOf(target), toDate(trade.date));
+        if (!rate) {
+          throw new ImportError(`There is no ${trade.currency} rate for ${trade.date}. Leave out that transaction, or try again later.`);
+        }
+        rates.set(key, rate);
+      }),
+    );
   }
 
   return db.transaction(async (tx) => {
@@ -307,7 +315,7 @@ export async function runImport(csv: string, accountOption: string, chosenIds: S
         unitPrice: t.unitPrice,
         fee: t.fee,
         currency: t.currency ?? currencyOf(target),
-        fxRate: rates.get(`${t.currency} ${t.date}`) ?? 1,
+        fxRate: rates.get(rateKey(t, target)) ?? 1,
         externalId: t.externalId,
       }));
       // In parts, because a query can have a limited number of values.
