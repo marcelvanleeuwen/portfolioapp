@@ -14,8 +14,8 @@ type FieldProps = {
   currencies: string[];
   /** Coins can also be received for free, e.g. from staking, and can get a starting amount */
   canBeReward?: boolean;
-  /** In the currency of the investment */
-  lastPrice: number | null;
+  /** The current price in each currency it can be paid with, shown as a suggestion */
+  suggestedPrices: Record<string, number>;
 };
 
 export function TransactionForm({
@@ -49,7 +49,7 @@ function Form({
   defaultAccountId,
   currencies,
   canBeReward = false,
-  lastPrice,
+  suggestedPrices,
   values: v,
   action,
   pending,
@@ -130,7 +130,7 @@ function Form({
               inputMode="decimal"
               required
               defaultValue={v.unitPrice}
-              placeholder={lastPrice && currency === currencies[0] ? plainNumber(lastPrice) : ""}
+              placeholder={suggestedPrices[currency] ? plainNumber(Number(suggestedPrices[currency].toPrecision(6))) : ""}
               className="input"
             />
           </div>

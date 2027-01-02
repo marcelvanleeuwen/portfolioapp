@@ -4,6 +4,7 @@ import YahooFinance from "yahoo-finance2";
 import type { AssetType } from "./asset-types";
 import { getDailyClose, getTickers, lookupCoin, searchCoins } from "./bitvavo";
 import { db } from "./db";
+import { today } from "./format";
 import { assetTable, fxRateTable, quoteTable } from "./schema";
 
 // ETFs: Yahoo Finance, the same free source Ghostfolio uses by default.
@@ -225,6 +226,17 @@ export async function getDailyRate(from: string, to: string, date: Date): Promis
     console.error(`Could not fetch the ${symbol} rate`, error);
     return null;
   }
+}
+
+/**
+ * The current price of an investment in each currency it can be paid with, as a suggestion in the form.
+ * Uses the rates of today; a currency without a rate is left out.
+ */
+export async function pricesIn(price: number | null, currency: string, currencies: string[]): Promise<Record<string, number>> {
+  if (!price) return {};
+  const day = new Date(`${today()}T00:00:00Z`);
+  const rates = await Promise.all(currencies.map(async (c) => [c, await getDailyRate(c, currency, day).catch(() => null)] as const));
+  return Object.fromEntries(rates.flatMap(([c, rate]) => (rate ? [[c, price / rate]] : [])));
 }
 
 /** How many units of `to` you get for 1 unit of `from`. */

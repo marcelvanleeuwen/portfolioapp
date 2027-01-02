@@ -6,7 +6,7 @@ import { ASSET_TYPES, assetPath, displaySymbol, TRANSACTION_TYPES, type AssetTyp
 import { paymentCurrencies } from "@/lib/currencies";
 import { db } from "@/lib/db";
 import { date, dateTime, gainColor, money, number, percent, plainNumber, price } from "@/lib/format";
-import { BASE_CURRENCY } from "@/lib/market";
+import { BASE_CURRENCY, pricesIn } from "@/lib/market";
 import { replacedByStart } from "@/lib/holdings";
 import { accountOptions } from "@/lib/platforms";
 import { getHolding } from "@/lib/portfolio";
@@ -30,6 +30,8 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
   if (!h || h.type !== type) notFound();
   const info = ASSET_TYPES[type];
   const path = assetPath(h);
+  const currencies = paymentCurrencies(h, BASE_CURRENCY);
+  const suggestedPrices = await pricesIn(h.price, h.currency, currencies);
 
   const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
   // Transactions before a starting amount in the same account: shown, but no longer counted.
@@ -78,9 +80,9 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
             accounts={options}
             accountLabel={info.platformType}
             defaultAccountId={defaultAccountId}
-            currencies={paymentCurrencies(h, BASE_CURRENCY)}
+            currencies={currencies}
             canBeReward={type === "CRYPTO"}
-            lastPrice={h.price}
+            suggestedPrices={suggestedPrices}
             initialValues={
               editing && {
                 accountId: editing.accountId,

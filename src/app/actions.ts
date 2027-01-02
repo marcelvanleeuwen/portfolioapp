@@ -194,7 +194,9 @@ async function readTransactionForm(
   if (!error && isStart && asset) {
     // Coins are stored as a Bitvavo market in euros (BTC-EUR), so this is already in the asset's currency.
     // Always looked up again, also when editing, so that saving again corrects a wrong price.
-    const close = await getDailyClose(asset.symbol, date);
+    // If Bitvavo cannot be reached, an edit that keeps the date keeps the saved price.
+    const sameDay = previous?.type === "START" && previous.date.getTime() === date.getTime();
+    const close = (await getDailyClose(asset.symbol, date)) ?? (sameDay ? previous.unitPrice : null);
     if (close) unitPrice = close;
     else error = "There is no price for this coin on that date. Try again later, or choose another date.";
   }
