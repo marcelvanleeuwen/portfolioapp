@@ -57,6 +57,13 @@
       "when": 1798876944845,
       "tag": "0007_transaction_start",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798890408328,
+      "tag": "0008_year_close",
+      "breakpoints": true
     }
   ]
 }

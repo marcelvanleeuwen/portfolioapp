@@ -3,6 +3,8 @@ const TIME_ZONE = "Europe/Amsterdam";
 
 /** €1,234.50 for normal currencies, 1,234.50 USDC for coins: Intl only knows three-letter codes. */
 function formatAmount(value: number, currency: string, decimals: number) {
+  // A rounding rest such as -0.000001 would show as "-€0.00".
+  if (Math.abs(value) < 0.5 * 10 ** -decimals) value = 0;
   const digits = { minimumFractionDigits: 2, maximumFractionDigits: decimals };
   if (currency.length !== 3) return `${new Intl.NumberFormat(LOCALE, digits).format(value)} ${currency}`;
   return new Intl.NumberFormat(LOCALE, { style: "currency", currency, ...digits }).format(value);

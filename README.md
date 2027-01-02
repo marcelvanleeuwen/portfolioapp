@@ -12,6 +12,7 @@ It runs on my own Kubernetes cluster.
 - Keep track of several **accounts**, at brokers and crypto exchanges, with their own holdings and totals
 - Add, edit and delete buys and sales, including fees
 - Set a **starting amount** for a coin in an account: only the quantity and date. The price of that day is the starting value, and earlier transactions of that coin in that account no longer count
+- See the **result per year** of your own position on the page of each investment: value at the end minus value at the start, minus what you bought, plus what you sold, and the time-weighted return with a bar per year. Year-end prices are fetched once and kept in the database
 - Import your **Bitvavo** history from a CSV file, with a preview and without duplicates
 - Import your **OKX** spot trades and rewards from the trading and funding history (CSV, in English)
 - Import your **Mexem** ETF trades from a transaction history or activity statement (CSV, in English). Dividends and shares are not imported
