@@ -12,7 +12,7 @@ type FieldProps = {
   defaultAccountId?: string;
   /** What you can pay with. The first one is the currency of the investment. */
   currencies: string[];
-  /** Coins can also be received for free, e.g. from staking */
+  /** Coins can also be received for free, e.g. from staking, and can get a starting amount */
   canBeReward?: boolean;
   /** In the currency of the investment */
   lastPrice: number | null;
@@ -64,6 +64,9 @@ function Form({
   const [currency, setCurrency] = useState(v.currency || currencies[0]);
   const [type, setType] = useState(v.type || "BUY");
   const isReward = type === "REWARD";
+  const isStart = type === "START";
+  // Without a price: a reward is free, and a starting amount uses the price of its day.
+  const noPrice = isReward || isStart;
 
   return (
     <form action={action} className="space-y-3">
@@ -83,6 +86,7 @@ function Form({
             <option value="BUY">Buy</option>
             <option value="SELL">Sell</option>
             {canBeReward && <option value="REWARD">Reward (free)</option>}
+            {canBeReward && <option value="START">Starting amount</option>}
           </select>
         </div>
         <div>
@@ -90,7 +94,13 @@ function Form({
           <input id="date" name="date" type="date" max={maxDate} defaultValue={v.date ?? maxDate} required className="input" />
         </div>
       </div>
-      {currencies.length > 1 && !isReward && (
+      {isStart && (
+        <p className="text-sm text-zinc-500">
+          How many coins this {accountLabel} had on that date. The price of that day is used as the starting value.
+          Earlier transactions of this coin in this {accountLabel}, and those on that date, no longer count.
+        </p>
+      )}
+      {currencies.length > 1 && !noPrice && (
         <div>
           <label htmlFor="currency" className="label">Paid with</label>
           <select
@@ -106,12 +116,12 @@ function Form({
           </select>
         </div>
       )}
-      <div className={isReward ? undefined : "grid grid-cols-2 gap-3"}>
+      <div className={noPrice ? undefined : "grid grid-cols-2 gap-3"}>
         <div>
           <label htmlFor="quantity" className="label">Quantity</label>
           <input id="quantity" name="quantity" inputMode="decimal" required placeholder="10" defaultValue={v.quantity} className="input" />
         </div>
-        {!isReward && (
+        {!noPrice && (
           <div>
             <label htmlFor="unitPrice" className="label">Price per unit ({currency})</label>
             <input
@@ -126,7 +136,7 @@ function Form({
           </div>
         )}
       </div>
-      {!isReward && (
+      {!noPrice && (
         <div>
           <label htmlFor="fee" className="label">Transaction fee ({currency})</label>
           <input id="fee" name="fee" inputMode="decimal" placeholder="0" defaultValue={v.fee} className="input" />

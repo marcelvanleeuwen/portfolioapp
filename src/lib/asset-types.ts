@@ -25,4 +25,4 @@ export function displaySymbol(asset: { type: AssetType; symbol: string }) {
   return asset.type === "CRYPTO" ? asset.symbol.slice(0, asset.symbol.lastIndexOf("-")) : asset.symbol;
 }
 
-export const TRANSACTION_TYPES = { BUY: "Buy", SELL: "Sell", REWARD: "Reward" };
+export const TRANSACTION_TYPES = { BUY: "Buy", SELL: "Sell", REWARD: "Reward", START: "Starting amount" };

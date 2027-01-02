@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { date, doublePrecision, foreignKey, index, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const assetType = pgEnum("AssetType", ["ETF", "CRYPTO"]);
-export const transactionType = pgEnum("TransactionType", ["BUY", "SELL", "REWARD"]);
+export const transactionType = pgEnum("TransactionType", ["BUY", "SELL", "REWARD", "START"]);
 
 const id = () => text().primaryKey().$defaultFn(() => randomUUID());
 const time = () => timestamp({ precision: 3, mode: "date" });
@@ -45,7 +45,7 @@ export const accountTable = pgTable(
   (t) => [uniqueIndex("Account_name_key").on(t.name)],
 );
 
-/** A buy, sell or reward (free coins, e.g. from staking) in one account. Price and fee are in the currency that was paid with. */
+/** A buy, sell, reward (free coins, e.g. from staking) or starting amount (how many coins the account had on a date) in one account. Price and fee are in the currency that was paid with. */
 export const transactionTable = pgTable(
   "Transaction",
   {

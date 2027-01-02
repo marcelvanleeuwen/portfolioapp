@@ -7,6 +7,7 @@ import { paymentCurrencies } from "@/lib/currencies";
 import { db } from "@/lib/db";
 import { date, dateTime, gainColor, money, number, percent, plainNumber, price } from "@/lib/format";
 import { BASE_CURRENCY } from "@/lib/market";
+import { replacedByStart } from "@/lib/holdings";
 import { accountOptions } from "@/lib/platforms";
 import { getHolding } from "@/lib/portfolio";
 import { accountTable, transactionTable } from "@/lib/schema";
@@ -31,6 +32,8 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
   const path = assetPath(h);
 
   const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
+  // Transactions before a starting amount in the same account: shown, but no longer counted.
+  const replaced = replacedByStart(transactions);
 
   // ?edit=<transaction id> turns the form into an edit form for that transaction.
   const editing = transactions.find((t) => t.id === edit);
@@ -117,21 +120,26 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
               <tbody>
                 {transactions.map((t) => {
                   const total = t.type === "SELL" ? t.quantity * t.unitPrice - t.fee : t.quantity * t.unitPrice + t.fee;
+                  const notCounted = replaced.has(t);
+                  const rowClass = [t.id === editing?.id && "bg-zinc-100 dark:bg-zinc-800", notCounted && "text-zinc-400 dark:text-zinc-500"]
+                    .filter(Boolean)
+                    .join(" ");
                   return (
-                    <tr key={t.id} className={t.id === editing?.id ? "bg-zinc-100 dark:bg-zinc-800" : undefined}>
+                    <tr key={t.id} className={rowClass || undefined}>
                       <td>
                         {date(t.date)}
                         {t.note && <div className="text-xs text-zinc-500">{t.note}</div>}
+                        {notCounted && <div className="text-xs">Not counted: before a starting amount</div>}
                       </td>
                       <td>{accountNames.get(t.accountId)}</td>
                       <td>
-                        <span className={t.type === "SELL" ? "text-rose-600" : "text-emerald-600"}>
+                        <span className={notCounted ? undefined : t.type === "SELL" ? "text-rose-600" : t.type === "START" ? "text-indigo-600" : "text-emerald-600"}>
                           {TRANSACTION_TYPES[t.type]}
                         </span>
                       </td>
                       <td className="num">{number(t.quantity)}</td>
                       <td className="num">{t.type === "REWARD" ? "–" : price(t.unitPrice, t.currency)}</td>
-                      <td className="num">{t.type === "REWARD" ? "–" : money(t.fee, t.currency)}</td>
+                      <td className="num">{t.type === "REWARD" || t.type === "START" ? "–" : money(t.fee, t.currency)}</td>
                       <td className="num">
                         {t.type === "REWARD" ? "free" : money(total, t.currency)}
                         {t.currency !== h.currency && (

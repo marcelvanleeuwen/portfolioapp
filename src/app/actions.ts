@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { isDate, today } from "@/lib/format";
 import { sellsMoreThanHeld } from "@/lib/holdings";
 import { withoutValues } from "@/lib/log";
+import { getDailyClose } from "@/lib/bitvavo";
 import { BASE_CURRENCY, getDailyRate, lookupAsset } from "@/lib/market";
 import { parseNumber } from "@/lib/parse-number";
 import { verifyPassword } from "@/lib/password";
@@ -151,19 +152,24 @@ async function readTransactionForm(
 ) {
   const { account, isNew, error: accountError } = await readAccount(String(formData.get("accountId") ?? ""), asset?.type);
   const typeText = String(formData.get("type"));
-  const isReward = typeText === "REWARD" && asset?.type === "CRYPTO";
-  const type = isReward ? "REWARD" : typeText === "SELL" ? "SELL" : "BUY";
+  const isCrypto = asset?.type === "CRYPTO";
+  const isReward = typeText === "REWARD" && isCrypto;
+  // A starting amount: only the quantity is entered, the price of that day is looked up below.
+  const isStart = typeText === "START" && isCrypto;
+  const type = isStart ? "START" : isReward ? "REWARD" : typeText === "SELL" ? "SELL" : "BUY";
+  const noPrice = isReward || isStart;
   const dateText = String(formData.get("date") ?? "");
   const date = new Date(`${dateText}T00:00:00Z`);
   const numbers = {
     quantity: parseNumber(String(formData.get("quantity") ?? "")),
-    // A reward is free, so the form has no price and fee for it.
-    unitPrice: isReward ? 0 : parseNumber(String(formData.get("unitPrice") ?? "")),
-    fee: isReward ? 0 : parseNumber(String(formData.get("fee") ?? "").trim() || "0"),
+    // A reward is free and a starting amount uses the price of its day, so the form has no price and fee for them.
+    unitPrice: noPrice ? 0 : parseNumber(String(formData.get("unitPrice") ?? "")),
+    fee: noPrice ? 0 : parseNumber(String(formData.get("fee") ?? "").trim() || "0"),
   };
   const unclear = (["quantity", "unitPrice", "fee"] as const).find((k) => numbers[k] === "ambiguous");
-  const [quantity, unitPrice, fee] = [numbers.quantity, numbers.unitPrice, numbers.fee].map(Number);
-  const currency = isReward ? asset.currency : String(formData.get("currency") ?? asset?.currency);
+  const [quantity, fee] = [numbers.quantity, numbers.fee].map(Number);
+  let unitPrice = Number(numbers.unitPrice);
+  const currency = noPrice ? asset.currency : String(formData.get("currency") ?? asset?.currency);
   const note = String(formData.get("note") ?? "").trim() || null;
 
   const values = Object.fromEntries(
@@ -182,8 +188,16 @@ async function readTransactionForm(
     const decimal = values[unclear].trim().replace(",", ".");
     error = `${values[unclear].trim()} can mean two things. Enter ${plain} or ${decimal}.`;
   } else if (!(quantity > 0)) error = "The quantity must be more than 0.";
-  else if (!isReward && !(unitPrice > 0)) error = "The price must be more than 0.";
+  else if (!noPrice && !(unitPrice > 0)) error = "The price must be more than 0.";
   else if (!(fee >= 0)) error = "The fee must be 0 or more.";
+
+  if (!error && isStart && asset) {
+    // Coins are stored as a Bitvavo market in euros (BTC-EUR), so this is already in the asset's currency.
+    const sameDay = previous?.type === "START" && previous.date.getTime() === date.getTime();
+    const close = sameDay ? previous.unitPrice : await getDailyClose(asset.symbol, date);
+    if (close) unitPrice = close;
+    else error = "There is no price for this coin on that date. Try again later, or choose another date.";
+  }
 
   let fxRate = 1;
   if (!error && previous?.currency === currency && previous.date.getTime() === date.getTime()) {
@@ -201,6 +215,18 @@ async function readTransactionForm(
     error,
     fail,
   };
+}
+
+const START_TOO_SMALL = "With this starting amount, a later sale in this account would sell more than you had.";
+const SECOND_START = "There is already a starting amount for this coin in this account on that date. Edit that one instead.";
+
+function sameAccount<T extends { accountId: string }>(list: T[], data: { accountId: string }) {
+  return list.filter((t) => t.accountId === data.accountId);
+}
+
+/** True if `data` is a starting amount and the account already has one on the same date. */
+function secondStart(others: { type: string; accountId: string; date: Date }[], data: { type: string; accountId: string; date: Date }) {
+  return data.type === "START" && others.some((t) => t.type === "START" && t.accountId === data.accountId && t.date.getTime() === data.date.getTime());
 }
 
 /** All transactions of the same investment, except this one. */
@@ -221,9 +247,11 @@ export async function addAsset(type: AssetType, symbol: string, _prev: FormState
   if (error) return fail(error);
 
   const transactions = existing ? await db.select().from(transactionTable).where(eq(transactionTable.assetId, existing.id)) : [];
+  if (secondStart(transactions, data)) return fail(SECOND_START);
   if (data.type === "SELL" && sellsMoreThanHeld([...transactions, data])) {
     return fail("You are selling more units than you had in this account on that date.");
   }
+  if (data.type === "START" && sellsMoreThanHeld([...sameAccount(transactions, data), data])) return fail(START_TOO_SMALL);
 
   await withoutValues(() =>
     db.transaction(async (dbTx) => {
@@ -252,9 +280,11 @@ export async function addTransaction(assetId: string, _prev: FormState, formData
   if (error) return fail(error);
 
   const existing = await db.select().from(transactionTable).where(eq(transactionTable.assetId, assetId));
+  if (secondStart(existing, data)) return fail(SECOND_START);
   if (data.type === "SELL" && sellsMoreThanHeld([...existing, data])) {
     return fail("You are selling more units than you had in this account on that date.");
   }
+  if (data.type === "START" && sellsMoreThanHeld([...sameAccount(existing, data), data])) return fail(START_TOO_SMALL);
 
   await withoutValues(() =>
     db.transaction(async (dbTx) => {
@@ -276,7 +306,10 @@ export async function updateTransaction(transactionId: string, _prev: FormState,
 
   // Also check changed buys: a smaller, later or moved buy can leave too few units for an existing sale.
   const others = await otherTransactions(tx);
-  if (sellsMoreThanHeld([...others, data])) {
+  if (secondStart(others, data)) return fail(SECOND_START);
+  // A starting amount is checked in its own account only: other accounts may still have an unclear history.
+  if (data.type === "START" && sellsMoreThanHeld([...sameAccount(others, data), data])) return fail(START_TOO_SMALL);
+  if (data.type !== "START" && sellsMoreThanHeld([...others, data])) {
     return fail("With this change you would sell more units than you had in the account at that time.");
   }
 

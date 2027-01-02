@@ -1,10 +1,12 @@
 // Pure position math, no database. Uses the average cost method, like Ghostfolio.
 // Every account is calculated on its own: a sale only uses units and costs from the same account.
+// A starting amount (START) says how many units an account had on a date: everything before it, and on that date,
+// no longer counts for that account. Its price is the market price of that day, so results count from then on.
 
 export type TradeInput = {
   accountId: string;
-  /** A reward is like a buy that cost nothing */
-  type: "BUY" | "SELL" | "REWARD";
+  /** A reward is like a buy that cost nothing. A starting amount replaces everything in the account up to its date. */
+  type: "BUY" | "SELL" | "REWARD" | "START";
   date: Date;
   quantity: number;
   unitPrice: number;
@@ -26,8 +28,31 @@ const EPSILON = 1e-9;
 /** Rounding errors grow with the amount: some coins are held in billions of units. */
 const tolerance = (bought: number) => Math.max(EPSILON, bought * 1e-12);
 
-function byAccount(trades: TradeInput[]): TradeInput[][] {
+function byAccount<T extends TradeInput>(trades: T[]): T[][] {
   return [...Map.groupBy(trades, (t) => t.accountId).values()];
+}
+
+/** The newest starting amount of one account, or undefined. On the same date, the one that comes last in the list. */
+function latestStart<T extends TradeInput>(trades: T[]): T | undefined {
+  let latest: T | undefined;
+  for (const t of trades) if (t.type === "START" && (!latest || t.date.getTime() >= latest.date.getTime())) latest = t;
+  return latest;
+}
+
+/** What still counts in one account: the newest starting amount and everything after its date. */
+function counted<T extends TradeInput>(trades: T[]): T[] {
+  const start = latestStart(trades);
+  return start ? trades.filter((t) => t === start || t.date.getTime() > start.date.getTime()) : [...trades];
+}
+
+/** The trades that no longer count because a later starting amount replaced them, in every account. */
+export function replacedByStart<T extends TradeInput>(trades: T[]): Set<T> {
+  const replaced = new Set<T>();
+  for (const account of byAccount(trades)) {
+    const kept = new Set(counted(account));
+    for (const t of account) if (!kept.has(t)) replaced.add(t);
+  }
+  return replaced;
 }
 
 export function calculatePosition(trades: TradeInput[]): Position {
@@ -43,7 +68,7 @@ export function calculatePosition(trades: TradeInput[]): Position {
 }
 
 function calculateAccountPosition(trades: TradeInput[]): Position {
-  const sorted = [...trades].sort(
+  const sorted = counted(trades).sort(
     (a, b) => a.date.getTime() - b.date.getTime() || (a.type === "SELL" ? 1 : -1) - (b.type === "SELL" ? 1 : -1),
   );
   let quantity = 0;
@@ -87,7 +112,7 @@ export function sellsMoreThanHeld(trades: TradeInput[]): boolean {
 
 function accountSellsMoreThanHeld(trades: TradeInput[]): boolean {
   // On the same date, count what came in before sells.
-  const sorted = [...trades].sort(
+  const sorted = counted(trades).sort(
     (a, b) => a.date.getTime() - b.date.getTime() || (a.type === "SELL" ? 1 : -1) - (b.type === "SELL" ? 1 : -1),
   );
   let quantity = 0;

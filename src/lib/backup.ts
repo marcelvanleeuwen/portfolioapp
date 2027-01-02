@@ -26,7 +26,7 @@ export type BackupTransaction = {
   id: string;
   assetId: string;
   accountId: string;
-  type: "BUY" | "SELL" | "REWARD";
+  type: "BUY" | "SELL" | "REWARD" | "START";
   /** Midnight UTC. In the file: yyyy-mm-dd */
   date: Date;
   quantity: number;
@@ -100,7 +100,7 @@ export function parseBackup(text: string): Backup {
     id: r.text("id"),
     assetId: r.oneOf("assetId", assets.map((a) => a.id)),
     accountId: r.oneOf("accountId", accounts.map((a) => a.id)),
-    type: r.oneOf("type", ["BUY", "SELL", "REWARD"] as const),
+    type: r.oneOf("type", ["BUY", "SELL", "REWARD", "START"] as const),
     date: r.day("date"),
     quantity: r.number("quantity", (n) => n > 0),
     unitPrice: r.number("unitPrice", (n) => n >= 0),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calculatePosition, sellsMoreThanHeld, type TradeInput } from "./holdings.ts";
+import { calculatePosition, replacedByStart, sellsMoreThanHeld, type TradeInput } from "./holdings.ts";
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
 const buy = (date: string, quantity: number, unitPrice: number, fee = 0, accountId = "a"): TradeInput => ({ accountId, type: "BUY", date: d(date), quantity, unitPrice, fee });
@@ -66,4 +66,29 @@ test("rewards add units without costs", () => {
   const p = calculatePosition([buy("2026-01-01", 9, 100), reward]);
   assert.deepEqual([p.quantity, p.costBasis, p.averagePrice], [10, 900, 90]);
   assert.equal(sellsMoreThanHeld([buy("2026-01-01", 9, 100), reward, sell("2026-01-02", 10, 100)]), false);
+});
+
+const start = (date: string, quantity: number, unitPrice: number, accountId = "a"): TradeInput => ({ accountId, type: "START", date: d(date), quantity, unitPrice, fee: 0 });
+
+test("a starting amount replaces everything in the account up to and including its date", () => {
+  const trades = [buy("2025-01-01", 3, 20000), sell("2025-06-01", 1, 30000), buy("2026-01-01", 9, 1), start("2026-01-01", 0.5, 40000), buy("2026-02-01", 0.5, 50000, 10)];
+  const p = calculatePosition(trades);
+  assert.equal(p.quantity, 1);
+  assert.equal(p.costBasis, 0.5 * 40000 + 0.5 * 50000 + 10);
+  assert.equal(p.realizedGain, 0); // the sale before the start no longer counts
+  assert.equal(p.totalFees, 10);
+  assert.deepEqual([...replacedByStart(trades)], trades.slice(0, 3));
+});
+
+test("a starting amount only affects its own account, and the newest one counts", () => {
+  const trades = [buy("2025-01-01", 2, 100, 0, "b"), start("2025-06-01", 1, 200), start("2026-01-01", 3, 300), sell("2026-02-01", 1, 400)];
+  const p = calculatePosition(trades);
+  assert.equal(p.quantity, 2 + 2);
+  assert.equal(p.realizedGain, 400 - 300);
+  assert.deepEqual([...replacedByStart(trades)], [trades[1]]);
+});
+
+test("selling checks use the starting amount", () => {
+  assert.equal(sellsMoreThanHeld([sell("2025-01-01", 5, 10), start("2026-01-01", 1, 10), sell("2026-02-01", 1, 10)]), false);
+  assert.equal(sellsMoreThanHeld([start("2026-01-01", 1, 10), sell("2026-02-01", 2, 10)]), true);
 });
