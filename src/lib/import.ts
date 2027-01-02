@@ -5,8 +5,8 @@ import type { AssetType } from "./asset-types";
 import { getCoins } from "./bitvavo";
 import { parseBitvavoCsv } from "./bitvavo-csv";
 import { db } from "./db";
-import { number } from "./format";
-import { sellsMoreThanHeld } from "./holdings";
+import { date as formatDate, number } from "./format";
+import { sellsMoreThanHeld, startDate } from "./holdings";
 import { findEtfs, getDailyRate, type EtfToFind } from "./market";
 import { parseMexemCsv } from "./mexem-csv";
 import { parseOkxCsv } from "./okx-csv";
@@ -268,6 +268,13 @@ export async function runImport(csv: string, accountOption: string, chosenIds: S
     const [{ trade, target }] = own;
     const earlier = transactions.filter((t) => t.assetId === target.existing?.id);
     const added = own.map(({ trade: t }) => ({ ...t, accountId: account.id, date: toDate(t.date) }));
+    // Lines on or before a starting amount in this account would be added but not counted.
+    const start = startDate(earlier, account.id);
+    if (start && added.some((t) => t.date.getTime() <= start.getTime())) {
+      throw new ImportError(
+        `This account has a starting amount for ${trade.ticker} on ${formatDate(start)}. Leave out the ${trade.ticker} lines on or before that date.`,
+      );
+    }
     if (sellsMoreThanHeld([...earlier, ...added])) {
       throw new ImportError(
         `You would sell more ${trade.ticker} than you had in this account at that time. Import earlier years first, or leave out those sales.`,

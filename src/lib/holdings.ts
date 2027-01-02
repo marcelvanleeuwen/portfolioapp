@@ -11,6 +11,9 @@ export type TradeInput = {
   quantity: number;
   unitPrice: number;
   fee: number;
+  /** Only used to choose between two starting amounts on the same date: the one entered last counts. */
+  createdAt?: Date;
+  id?: string;
 };
 
 export type Position = {
@@ -32,11 +35,26 @@ function byAccount<T extends TradeInput>(trades: T[]): T[][] {
   return [...Map.groupBy(trades, (t) => t.accountId).values()];
 }
 
-/** The newest starting amount of one account, or undefined. On the same date, the one that comes last in the list. */
+/** Sort key of a starting amount: date, then when it was entered. One that is not saved yet counts as the newest. */
+function startOrder(t: TradeInput): [number, number, string] {
+  return [t.date.getTime(), t.createdAt?.getTime() ?? Infinity, t.id ?? ""];
+}
+
+function isLater(a: TradeInput, b: TradeInput) {
+  const [x, y] = [startOrder(a), startOrder(b)];
+  return x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : x[2] > y[2];
+}
+
+/** The newest starting amount of one account, or undefined. On the same date, the one entered last. */
 function latestStart<T extends TradeInput>(trades: T[]): T | undefined {
   let latest: T | undefined;
-  for (const t of trades) if (t.type === "START" && (!latest || t.date.getTime() >= latest.date.getTime())) latest = t;
+  for (const t of trades) if (t.type === "START" && (!latest || isLater(t, latest))) latest = t;
   return latest;
+}
+
+/** The date of the newest starting amount in this account. Transactions on or before it no longer count. */
+export function startDate(trades: TradeInput[], accountId: string): Date | undefined {
+  return latestStart(trades.filter((t) => t.accountId === accountId))?.date;
 }
 
 /** What still counts in one account: the newest starting amount and everything after its date. */

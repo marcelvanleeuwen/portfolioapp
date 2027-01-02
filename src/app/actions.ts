@@ -9,8 +9,8 @@ import { checkAccountName, readAccount } from "@/lib/accounts";
 import { assetPath, type AssetType } from "@/lib/asset-types";
 import { paymentCurrencies } from "@/lib/currencies";
 import { db } from "@/lib/db";
-import { isDate, today } from "@/lib/format";
-import { sellsMoreThanHeld } from "@/lib/holdings";
+import { date as formatDate, isDate, today } from "@/lib/format";
+import { sellsMoreThanHeld, startDate, type TradeInput } from "@/lib/holdings";
 import { withoutValues } from "@/lib/log";
 import { getDailyClose } from "@/lib/bitvavo";
 import { BASE_CURRENCY, getDailyRate, lookupAsset } from "@/lib/market";
@@ -217,11 +217,21 @@ async function readTransactionForm(
   };
 }
 
-const START_TOO_SMALL = "With this starting amount, a later sale in this account would sell more than you had.";
+const START_TOO_SMALL = "With this change to the starting amount, a later sale would sell more than the account had.";
 const SECOND_START = "There is already a starting amount for this coin in this account on that date. Edit that one instead.";
 
 function sameAccount<T extends { accountId: string }>(list: T[], data: { accountId: string }) {
   return list.filter((t) => t.accountId === data.accountId);
+}
+
+/**
+ * A transaction on or before the newest starting amount of its account would be saved but not counted.
+ * Returns the message for that, or null. Two starting amounts on the same date are checked by secondStart.
+ */
+function beforeStart(others: TradeInput[], data: TradeInput): string | null {
+  const start = startDate(others, data.accountId);
+  if (!start || data.date.getTime() > start.getTime() || (data.type === "START" && data.date.getTime() === start.getTime())) return null;
+  return `This account has a starting amount on ${formatDate(start)}. Transactions on or before that date do not count. Use a later date, or change the starting amount.`;
 }
 
 /** True if `data` is a starting amount and the account already has one on the same date. */
@@ -248,6 +258,8 @@ export async function addAsset(type: AssetType, symbol: string, _prev: FormState
 
   const transactions = existing ? await db.select().from(transactionTable).where(eq(transactionTable.assetId, existing.id)) : [];
   if (secondStart(transactions, data)) return fail(SECOND_START);
+  const notCounted = beforeStart(transactions, data);
+  if (notCounted) return fail(notCounted);
   if (data.type === "SELL" && sellsMoreThanHeld([...transactions, data])) {
     return fail("You are selling more units than you had in this account on that date.");
   }
@@ -281,6 +293,8 @@ export async function addTransaction(assetId: string, _prev: FormState, formData
 
   const existing = await db.select().from(transactionTable).where(eq(transactionTable.assetId, assetId));
   if (secondStart(existing, data)) return fail(SECOND_START);
+  const notCounted = beforeStart(existing, data);
+  if (notCounted) return fail(notCounted);
   if (data.type === "SELL" && sellsMoreThanHeld([...existing, data])) {
     return fail("You are selling more units than you had in this account on that date.");
   }
@@ -307,8 +321,14 @@ export async function updateTransaction(transactionId: string, _prev: FormState,
   // Also check changed buys: a smaller, later or moved buy can leave too few units for an existing sale.
   const others = await otherTransactions(tx);
   if (secondStart(others, data)) return fail(SECOND_START);
+  const notCounted = beforeStart(others, data);
+  if (notCounted) return fail(notCounted);
   // A starting amount is checked in its own account only: other accounts may still have an unclear history.
-  if (data.type === "START" && sellsMoreThanHeld([...sameAccount(others, data), data])) return fail(START_TOO_SMALL);
+  // Moved to another account, the old account loses it, so that one is checked too.
+  if (data.type === "START") {
+    const accounts = new Set([data.accountId, tx.accountId]);
+    if (sellsMoreThanHeld([...others.filter((t) => accounts.has(t.accountId)), data])) return fail(START_TOO_SMALL);
+  }
   if (data.type !== "START" && sellsMoreThanHeld([...others, data])) {
     return fail("With this change you would sell more units than you had in the account at that time.");
   }

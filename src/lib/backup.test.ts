@@ -43,3 +43,11 @@ test("a damaged file is refused as a whole", () => {
   assert.throws(broken((d) => (d.accounts[0].platform = "other")), /platform of account 1/);
   assert.throws(broken((d) => d.transactions.push(d.transactions[0])), /same transaction twice/);
 });
+
+test("a starting amount is kept for a coin and refused for an ETF", () => {
+  const start = { ...backup.transactions[0], id: "t3", type: "START" as const, currency: "EUR", fxRate: 1, fee: 0, externalId: null };
+  const withStart = { ...backup, transactions: [...backup.transactions, start] };
+  assert.deepEqual(parseBackup(toBackupText(withStart)), withStart);
+  const etf = { ...withStart, assets: [{ ...backup.assets[0], type: "ETF" as const }] };
+  assert.throws(() => parseBackup(toBackupText(etf)), /starting amount for an investment that is not a coin/);
+});

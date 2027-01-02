@@ -118,6 +118,11 @@ export function parseBackup(text: string): Backup {
   checkUnique(assets.map((a) => a.symbol), "investment");
   checkUnique(transactions.map((t) => t.id), "transaction");
   checkUnique(transactions.filter((t) => t.externalId).map((t) => `${t.accountId} ${t.externalId}`), "transaction");
+  // Only coins can have a starting amount.
+  const coins = new Set(assets.filter((a) => a.type === "CRYPTO").map((a) => a.id));
+  if (transactions.some((t) => t.type === "START" && !coins.has(t.assetId))) {
+    throw new BackupError("The backup is damaged: it has a starting amount for an investment that is not a coin.");
+  }
   return { accounts, assets, transactions };
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calculatePosition, replacedByStart, sellsMoreThanHeld, type TradeInput } from "./holdings.ts";
+import { calculatePosition, replacedByStart, sellsMoreThanHeld, startDate, type TradeInput } from "./holdings.ts";
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
 const buy = (date: string, quantity: number, unitPrice: number, fee = 0, accountId = "a"): TradeInput => ({ accountId, type: "BUY", date: d(date), quantity, unitPrice, fee });
@@ -91,4 +91,18 @@ test("a starting amount only affects its own account, and the newest one counts"
 test("selling checks use the starting amount", () => {
   assert.equal(sellsMoreThanHeld([sell("2025-01-01", 5, 10), start("2026-01-01", 1, 10), sell("2026-02-01", 1, 10)]), false);
   assert.equal(sellsMoreThanHeld([start("2026-01-01", 1, 10), sell("2026-02-01", 2, 10)]), true);
+});
+
+test("two starting amounts on the same date: the one entered last counts, whatever the order", () => {
+  const s1 = { ...start("2026-01-01", 1, 10), id: "x", createdAt: new Date("2026-01-02T10:00:00Z") };
+  const s2 = { ...start("2026-01-01", 3, 10), id: "y", createdAt: new Date("2026-01-02T11:00:00Z") };
+  assert.equal(calculatePosition([s1, s2]).quantity, 3);
+  assert.equal(calculatePosition([s2, s1]).quantity, 3);
+  assert.deepEqual([...replacedByStart([s2, s1])], [s1]);
+});
+
+test("startDate gives the newest starting amount of one account", () => {
+  const trades = [start("2026-01-01", 1, 10), start("2026-03-01", 1, 10), start("2026-05-01", 1, 10, "b")];
+  assert.deepEqual(startDate(trades, "a"), d("2026-03-01"));
+  assert.equal(startDate(trades, "c"), undefined);
 });
