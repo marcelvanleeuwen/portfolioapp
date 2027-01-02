@@ -2,7 +2,7 @@
 
 My own investment app. I add features step by step, inspired by
 [Ghostfolio](https://github.com/ghostfolio/ghostfolio). Ghostfolio is only an example, no code is copied.
-The app is made to run on Flux with Orbit, which deploys it from Git.
+It runs on my own Kubernetes cluster. It can also run on Flux with Orbit, which deploys it from Git.
 
 ## What it does
 
@@ -59,7 +59,23 @@ Add a line to `src/lib/platforms.ts`. It then shows up in the menu on the accoun
 2. Run `npm run db:generate`. This makes a new migration in `drizzle/`.
 3. Run `npm run db:migrate`. This updates your database.
 
+## Deploy on Kubernetes
+
+Every push to `main` is checked (privacy check, tests, lint, types). Then GitHub Actions builds an image with the
+`Dockerfile`, starts it with an empty database as a test, and publishes it as
+`ghcr.io/marcelvanleeuwen/portfolioapp:main-<run>-<commit>`. See `.github/workflows/image.yml`.
+
+The Kubernetes files are in my gitops repository (`apps/portfolioapp`), which Flux applies to the cluster.
+To deploy a new version, put the new image tag in `apps/portfolioapp/app.yaml` there.
+
+- The image has no secrets. They come from environment variables at start (see `.env.example`).
+- `DATABASE_URL` comes from the PostgreSQL database that CloudNativePG makes in the cluster.
+- The container starts with `scripts/start.mjs`, which also updates the database.
+- The health check is `GET /api/health`.
+
 ## Deploy on Flux Orbit
+
+The app also runs on Orbit until the end of January 2027, as a fallback. The code keeps working there.
 
 Go to [orbit.runonflux.com](https://orbit.runonflux.com), connect the repository, choose the `main` branch
 and add a PostgreSQL database. Run the app as Enterprise. Otherwise other people may be able to read your
