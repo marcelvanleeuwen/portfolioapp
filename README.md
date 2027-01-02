@@ -2,7 +2,7 @@
 
 My own investment app. I add features step by step, inspired by
 [Ghostfolio](https://github.com/ghostfolio/ghostfolio). Ghostfolio is only an example, no code is copied.
-It runs on my own Kubernetes cluster. It can also run on Flux with Orbit, which deploys it from Git.
+It runs on my own Kubernetes cluster. It can also run on Flux Orbit (runonflux.com), which deploys it from Git.
 
 ## What it does
 
@@ -65,10 +65,11 @@ Every push to `main` is checked (privacy check, tests, lint, types). Then GitHub
 `Dockerfile`, starts it with an empty database as a test, and publishes it as
 `ghcr.io/marcelvanleeuwen/portfolioapp:main-<run>-<commit>`. See `.github/workflows/image.yml`.
 
-The Kubernetes files are in my gitops repository (`apps/portfolioapp`), which Flux applies to the cluster.
+The Kubernetes files are in my gitops repository (`apps/portfolioapp`), which Flux CD applies to the cluster.
 To deploy a new version, put the new image tag in `apps/portfolioapp/app.yaml` there.
 
-- The image has no secrets. They come from environment variables at start (see `.env.example`).
+- The image has no secrets. They come from environment variables at start (see `.env.example`). A Kubernetes
+  Secret holds `APP_PASSWORD_HASH`, `SESSION_SECRET` and `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`.
 - `DATABASE_URL` comes from the PostgreSQL database that CloudNativePG makes in the cluster.
 - The container starts with `scripts/start.mjs`, which also updates the database.
 - The health check is `GET /api/health`.

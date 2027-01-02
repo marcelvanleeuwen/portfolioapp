@@ -1,17 +1,17 @@
 # Secrets and local files never go into the image.
-.env*
+**/.env*
 .git
 .github
 .claude
 .next
 node_modules
 *.tsbuildinfo
-*.pem
+**/*.pem
 .DS_Store
 README.md
 AGENTS.md
 
 # Backups and exports of the portfolio: private data
-portfolio-backup-*.json
-*.csv
-*.dump
+**/portfolio-backup-*.json
+**/*.csv
+**/*.dump
