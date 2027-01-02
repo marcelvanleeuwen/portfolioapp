@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calculatePosition, replacedByStart, sellsMoreThanHeld, startDate, type TradeInput } from "./holdings.ts";
+import { calculatePosition, hasUnknownCost, replacedByStart, sellsMoreThanHeld, startDate, type TradeInput } from "./holdings.ts";
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
 const buy = (date: string, quantity: number, unitPrice: number, fee = 0, accountId = "a"): TradeInput => ({ accountId, type: "BUY", date: d(date), quantity, unitPrice, fee });
@@ -105,4 +105,77 @@ test("startDate gives the newest starting amount of one account", () => {
   const trades = [start("2026-01-01", 1, 10), start("2026-03-01", 1, 10), start("2026-05-01", 1, 10, "b")];
   assert.deepEqual(startDate(trades, "a"), d("2026-03-01"));
   assert.equal(startDate(trades, "c"), undefined);
+});
+
+test("a starting amount without a price makes the cost and results unknown", () => {
+  const p = calculatePosition([start("2026-01-01", 2, 0), buy("2026-02-01", 1, 100)]);
+  assert.deepEqual([p.quantity, p.costBasis, p.averagePrice, p.realizedGain], [3, null, null, 0]);
+  const sold = calculatePosition([start("2026-01-01", 2, 0), sell("2026-02-01", 1, 100)]);
+  assert.deepEqual([sold.quantity, sold.costBasis, sold.realizedGain], [1, null, null]);
+});
+
+test("after selling everything, a new buy has a known cost again, but the old sale stays unknown", () => {
+  const p = calculatePosition([start("2026-01-01", 2, 0), sell("2026-02-01", 2, 100), buy("2026-03-01", 1, 50, 1)]);
+  assert.deepEqual([p.quantity, p.costBasis, p.averagePrice, p.realizedGain], [1, 51, 51, null]);
+});
+
+test("an unknown cost in one account makes the total unknown, other accounts keep theirs", () => {
+  const trades = [start("2026-01-01", 1, 0), buy("2026-01-01", 2, 10, 0, "b"), sell("2026-02-01", 1, 20, 0, "b")];
+  const p = calculatePosition(trades);
+  assert.deepEqual([p.quantity, p.costBasis, p.realizedGain], [2, null, 10]);
+  assert.deepEqual(calculatePosition(trades.filter((t) => t.accountId === "b")).costBasis, 10);
+});
+
+test("a newer starting amount with a price replaces one without", () => {
+  const p = calculatePosition([start("2026-01-01", 1, 0), start("2026-02-01", 2, 30)]);
+  assert.deepEqual([p.costBasis, p.averagePrice], [60, 30]);
+  assert.equal(hasUnknownCost(start("2026-01-01", 1, 0)), true);
+  assert.equal(hasUnknownCost(start("2026-01-01", 1, 5)), false);
+  assert.equal(hasUnknownCost(buy("2026-01-01", 1, 0)), false);
+});
+
+test("random histories: without a price, only what depends on that price becomes unknown", () => {
+  let seed = 42;
+  const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const day = (n: number) => `2026-${String(1 + Math.floor(n / 28)).padStart(2, "0")}-${String(1 + (n % 28)).padStart(2, "0")}`;
+  for (let run = 0; run < 20000; run++) {
+    const trades: TradeInput[] = [];
+    const held = new Map<string, number>();
+    const startDays = new Map<string, number>();
+    for (let i = 0, n = 0; i < 1 + Math.floor(random() * 10); i++) {
+      n += Math.floor(random() * 20);
+      const account = random() < 0.7 ? "a" : "b";
+      const have = held.get(account) ?? 0;
+      const kind = random();
+      const quantity = Math.round(random() * 100) / 10 + 0.1;
+      const price = Math.round(random() * 1000) + 1;
+      if (kind < 0.2 && (startDays.get(account) ?? -1) < n) {
+        trades.push(start(day(n), quantity, 0, account));
+        held.set(account, quantity);
+        startDays.set(account, n);
+      } else if (kind < 0.55 && have > 0) {
+        const part = random() < 0.3 ? have : Math.min(have, quantity);
+        trades.push(sell(day(n), part, price, Math.round(random() * 3), account));
+        held.set(account, have - part);
+      } else if ((startDays.get(account) ?? -1) < n) {
+        trades.push(buy(day(n), quantity, price, Math.round(random() * 3), account));
+        held.set(account, have + quantity);
+      }
+    }
+    if (sellsMoreThanHeld(trades)) continue;
+    const priced = trades.map((t) => (t.type === "START" ? { ...t, unitPrice: 123 } : t));
+    const unknown = calculatePosition(trades);
+    const known = calculatePosition(priced);
+    const same = (a: number, b: number) => Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b));
+    assert.ok(same(unknown.quantity, known.quantity));
+    assert.equal(unknown.totalFees, known.totalFees);
+    // What stays known must not depend on the missing price: two different prices give the same answer.
+    const other = calculatePosition(trades.map((t) => (t.type === "START" ? { ...t, unitPrice: 999 } : t)));
+    if (unknown.costBasis != null) {
+      assert.ok(same(unknown.costBasis, known.costBasis!) && same(unknown.averagePrice!, known.averagePrice!));
+    } else assert.ok(unknown.quantity > 0 && !same(known.costBasis!, other.costBasis!));
+    if (unknown.realizedGain != null) assert.ok(same(unknown.realizedGain, known.realizedGain!));
+    else assert.ok(!same(known.realizedGain!, other.realizedGain!));
+    if (!trades.some((t) => t.type === "START")) assert.deepEqual(unknown, known);
+  }
 });

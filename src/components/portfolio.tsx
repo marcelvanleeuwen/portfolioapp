@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { assetPath, displaySymbol } from "@/lib/asset-types";
-import { dateTime, gainColor, money, number, percent, price } from "@/lib/format";
+import { dateTime, gainColor, money, moneyOrUnknown, number, percent, price } from "@/lib/format";
 import type { Holding, PortfolioSummary } from "@/lib/portfolio";
 
 /** Value, invested and results of a portfolio or one account. */
@@ -10,15 +10,17 @@ export function PortfolioStats({ summary: p }: { summary: PortfolioSummary }) {
     <>
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Value" value={money(p.totalValue, base)} />
-        <Stat label="Invested" value={money(p.totalCost, base)} />
+        <Stat label="Invested" value={moneyOrUnknown(p.totalCost, base)} />
         <Stat
           label="Unrealised result"
-          value={money(p.totalGain, base)}
+          value={moneyOrUnknown(p.totalGain, base)}
           sub={percent(p.totalGainPct)}
           className={gainColor(p.totalGain)}
         />
-        <Stat label="Realised result" value={money(p.realizedGain, base)} className={gainColor(p.realizedGain)} />
+        <Stat label="Realised result" value={moneyOrUnknown(p.realizedGain, base)} className={gainColor(p.realizedGain)} />
       </section>
+
+      {p.unknownCost.length > 0 && <UnknownCost names={p.unknownCost} />}
 
       {p.incomplete && (
         <p className="text-sm text-amber-600">
@@ -26,6 +28,16 @@ export function PortfolioStats({ summary: p }: { summary: PortfolioSummary }) {
         </p>
       )}
     </>
+  );
+}
+
+/** Which investments are left out of invested and results because their purchase price is unknown. */
+export function UnknownCost({ names }: { names: string[] }) {
+  return (
+    <p className="text-sm text-zinc-500">
+      Purchase price unknown for {names.join(", ")}: a starting amount without a price. Its value counts, but it is left
+      out of invested and the results.
+    </p>
   );
 }
 
@@ -55,14 +67,14 @@ export function HoldingsTable({ holdings, summary: p }: { holdings: Holding[]; s
               </div>
             </td>
             <td className="num">{number(h.quantity)}</td>
-            <td className="num">{price(h.averagePrice, h.currency)}</td>
+            <td className="num">{h.averagePrice == null ? "unknown" : price(h.averagePrice, h.currency)}</td>
             <td className="num">
               {price(h.price, h.currency)}
               <div className="text-xs text-zinc-500">{dateTime(h.priceTime)}</div>
             </td>
             <td className="num">{money(h.valueBase, base)}</td>
             <td className={`num ${gainColor(h.unrealizedGain)}`}>
-              {money(h.unrealizedGain, h.currency)}
+              {h.costBasis == null ? "unknown" : money(h.unrealizedGain, h.currency)}
               <div className="text-xs">{percent(h.unrealizedGainPct)}</div>
             </td>
             <td className="num">
@@ -87,7 +99,7 @@ export function ClosedHoldings({ holdings }: { holdings: Holding[] }) {
             <span className="text-zinc-500">({displaySymbol(h)})</span>
             {h.transactionCount > 0 && (
               <span className={`ml-2 ${gainColor(h.realizedGain)}`}>
-                realised {money(h.realizedGain, h.currency)}
+                realised {moneyOrUnknown(h.realizedGain, h.currency)}
               </span>
             )}
           </li>

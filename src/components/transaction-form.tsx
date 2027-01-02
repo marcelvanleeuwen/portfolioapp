@@ -65,8 +65,9 @@ function Form({
   const [type, setType] = useState(v.type || "BUY");
   const isReward = type === "REWARD";
   const isStart = type === "START";
-  // Without a price: a reward is free, and a starting amount uses the price of its day.
-  const noPrice = isReward || isStart;
+  // A reward is free: no price and no fee. A starting amount has an optional price and no fee.
+  const noPrice = isReward;
+  const noFee = isReward || isStart;
 
   return (
     <form action={action} className="space-y-3">
@@ -96,8 +97,9 @@ function Form({
       </div>
       {isStart && (
         <p className="text-sm text-zinc-500">
-          How many coins this {accountLabel} had on that date. The price of that day is used as the starting value.
-          Earlier transactions of this coin in this {accountLabel}, and those on that date, no longer count.
+          How many coins this {accountLabel} had on that date, and what you paid per coin on average. If you do not know
+          the price, leave it empty: the value still counts, but the result of these coins stays unknown. Earlier
+          transactions of this coin in this {accountLabel}, and those on that date, no longer count.
         </p>
       )}
       {currencies.length > 1 && !noPrice && (
@@ -123,20 +125,26 @@ function Form({
         </div>
         {!noPrice && (
           <div>
-            <label htmlFor="unitPrice" className="label">Price per unit ({currency})</label>
+            <label htmlFor="unitPrice" className="label">{isStart ? "Average price" : "Price per unit"} ({currency})</label>
             <input
               id="unitPrice"
               name="unitPrice"
               inputMode="decimal"
-              required
+              required={!isStart}
               defaultValue={v.unitPrice}
-              placeholder={suggestedPrices[currency] ? plainNumber(Number(suggestedPrices[currency].toPrecision(6))) : ""}
+              placeholder={
+                isStart
+                  ? "unknown"
+                  : suggestedPrices[currency]
+                    ? plainNumber(Number(suggestedPrices[currency].toPrecision(6)))
+                    : ""
+              }
               className="input"
             />
           </div>
         )}
       </div>
-      {!noPrice && (
+      {!noFee && (
         <div>
           <label htmlFor="fee" className="label">Transaction fee ({currency})</label>
           <input id="fee" name="fee" inputMode="decimal" placeholder="0" defaultValue={v.fee} className="input" />

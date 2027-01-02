@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { gainColor, money, percent } from "@/lib/format";
+import { gainColor, money, moneyOrUnknown, percent } from "@/lib/format";
 import { describePlatform } from "@/lib/platforms";
 import { getAccounts } from "@/lib/portfolio";
 import { requireLogin } from "@/lib/session";
@@ -35,12 +35,15 @@ export default async function AccountsPage() {
                     <Link href={`/accounts/${a.id}`} className="font-medium hover:underline">{a.name}</Link>
                     <div className="text-xs text-zinc-500">{describePlatform(a.platform, a.name)}</div>
                     {a.incomplete && <div className="text-xs text-amber-600">Some prices are missing</div>}
+                    {a.unknownCost.length > 0 && (
+                      <div className="text-xs text-zinc-500">Purchase price unknown: {a.unknownCost.join(", ")}</div>
+                    )}
                   </td>
                   <td className="num">{a.holdings.filter((h) => h.quantity > 0).length}</td>
-                  <td className="num">{money(a.totalCost, a.baseCurrency)}</td>
+                  <td className="num">{moneyOrUnknown(a.totalCost, a.baseCurrency)}</td>
                   <td className="num">{money(a.totalValue, a.baseCurrency)}</td>
                   <td className={`num ${gainColor(a.totalGain)}`}>
-                    {money(a.totalGain, a.baseCurrency)}
+                    {moneyOrUnknown(a.totalGain, a.baseCurrency)}
                     <div className="text-xs">{percent(a.totalGainPct)}</div>
                   </td>
                   <td className="text-right">

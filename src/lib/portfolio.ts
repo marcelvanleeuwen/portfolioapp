@@ -4,6 +4,7 @@ import type { AssetType } from "./asset-types";
 import { db } from "./db";
 import { calculatePosition, type Position } from "./holdings";
 import { BASE_CURRENCY, getFxRate, refreshQuotes } from "./market";
+import { summarize, type Summary } from "./summary";
 import { accountTable, assetTable, quoteTable, transactionTable } from "./schema";
 
 export type Holding = Position & {
@@ -27,17 +28,6 @@ export type Holding = Position & {
   transactionCount: number;
 };
 
-export type PortfolioSummary = {
-  baseCurrency: string;
-  holdings: Holding[];
-  totalValue: number;
-  totalCost: number;
-  totalGain: number;
-  totalGainPct: number | null;
-  realizedGain: number;
-  /** Some prices or exchange rates were missing, totals are incomplete */
-  incomplete: boolean;
-};
 
 type Asset = typeof assetTable.$inferSelect;
 type Quote = typeof quoteTable.$inferSelect;
@@ -49,7 +39,8 @@ function buildHolding(asset: Asset, quote: Quote | null, transactions: Transacti
   );
   const price = quote?.price ?? null;
   const value = price != null ? position.quantity * price : null;
-  const unrealizedGain = value != null ? value - position.costBasis : null;
+  const cost = position.costBasis;
+  const unrealizedGain = value != null && cost != null ? value - cost : null;
 
   return {
     ...position,
@@ -65,10 +56,10 @@ function buildHolding(asset: Asset, quote: Quote | null, transactions: Transacti
     value,
     unrealizedGain,
     unrealizedGainPct:
-      unrealizedGain != null && position.costBasis > 0 ? unrealizedGain / position.costBasis : null,
+      unrealizedGain != null && cost != null && cost > 0 ? unrealizedGain / cost : null,
     fxRate,
     valueBase: value != null && fxRate != null ? value * fxRate : null,
-    costBasisBase: fxRate != null ? position.costBasis * fxRate : null,
+    costBasisBase: fxRate != null && cost != null ? cost * fxRate : null,
     transactionCount: transactions.length,
   };
 }
@@ -105,8 +96,10 @@ export async function getHolding(assetId: string): Promise<Holding | null> {
   return buildHoldings(await load([assetId]))[0] ?? null;
 }
 
+export type PortfolioSummary = Summary<Holding>;
+
 export async function getPortfolio(): Promise<PortfolioSummary> {
-  return summarize(buildHoldings(await load()));
+  return summarize(buildHoldings(await load()), BASE_CURRENCY);
 }
 
 export type AccountSummary = PortfolioSummary & { id: string; name: string; platform: string; transactionCount: number };
@@ -122,38 +115,6 @@ export async function getAccounts(): Promise<AccountSummary[]> {
     name: a.name,
     platform: a.platform,
     transactionCount: data.transactions.filter((t) => t.accountId === a.id).length,
-    ...summarize(buildHoldings(data, a.id)),
+    ...summarize(buildHoldings(data, a.id), BASE_CURRENCY),
   }));
-}
-
-function summarize(holdings: Holding[]): PortfolioSummary {
-  let totalValue = 0;
-  let totalCost = 0;
-  let realizedGain = 0;
-  let incomplete = false;
-  for (const h of holdings) {
-    // What was already earned or lost does not depend on the price of today.
-    if (h.fxRate != null) realizedGain += h.realizedGain * h.fxRate;
-    else if (h.realizedGain !== 0) incomplete = true;
-    if (h.quantity === 0) continue;
-
-    if (h.valueBase == null || h.costBasisBase == null) {
-      incomplete = true;
-      continue;
-    }
-    totalValue += h.valueBase;
-    totalCost += h.costBasisBase;
-  }
-  const totalGain = totalValue - totalCost;
-
-  return {
-    baseCurrency: BASE_CURRENCY,
-    holdings,
-    totalValue,
-    totalCost,
-    totalGain,
-    totalGainPct: totalCost > 0 ? totalGain / totalCost : null,
-    realizedGain,
-    incomplete,
-  };
 }

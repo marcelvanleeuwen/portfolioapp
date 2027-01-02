@@ -21,6 +21,11 @@ export function price(value: number | null | undefined, currency: string) {
   return formatAmount(value, currency, decimals);
 }
 
+/** A money amount, or "unknown" when the purchase price of it is not known */
+export function moneyOrUnknown(value: number | null | undefined, currency: string) {
+  return value == null ? "unknown" : money(value, currency);
+}
+
 /** For input fields: all decimals, no thousands separators, no 2.95e-6 */
 export function plainNumber(value: number) {
   return value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });

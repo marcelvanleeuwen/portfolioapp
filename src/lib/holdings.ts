@@ -1,7 +1,9 @@
 // Pure position math, no database. Uses the average cost method, like Ghostfolio.
 // Every account is calculated on its own: a sale only uses units and costs from the same account.
 // A starting amount (START) says how many units an account had on a date: everything before it, and on that date,
-// no longer counts for that account. Its price is the market price of that day, so results count from then on.
+// no longer counts for that account. Its price is what you paid per unit, if you know it. Without a price (stored as 0)
+// the cost of those units is unknown, and so are the average price, the result and the result of sales, until the
+// account has sold all its units of that coin.
 
 export type TradeInput = {
   accountId: string;
@@ -18,13 +20,18 @@ export type TradeInput = {
 
 export type Position = {
   quantity: number;
-  /** Total cost of the units still held, fees included */
-  costBasis: number;
-  averagePrice: number;
-  /** Profit or loss already locked in by sales */
-  realizedGain: number;
+  /** Total cost of the units still held, fees included. Null if a starting amount without a price is part of it. */
+  costBasis: number | null;
+  averagePrice: number | null;
+  /** Profit or loss already locked in by sales. Null if a sale came from units with an unknown cost. */
+  realizedGain: number | null;
   totalFees: number;
 };
+
+/** A starting amount without a price: what those units cost is unknown. */
+export function hasUnknownCost(t: Pick<TradeInput, "type" | "unitPrice">) {
+  return t.type === "START" && !(t.unitPrice > 0);
+}
 
 const EPSILON = 1e-9;
 
@@ -77,11 +84,12 @@ export function calculatePosition(trades: TradeInput[]): Position {
   const total: Position = { quantity: 0, costBasis: 0, averagePrice: 0, realizedGain: 0, totalFees: 0 };
   for (const p of byAccount(trades).map(calculateAccountPosition)) {
     total.quantity += p.quantity;
-    total.costBasis += p.costBasis;
-    total.realizedGain += p.realizedGain;
+    // One account with an unknown cost makes the total unknown too.
+    total.costBasis = total.costBasis == null || p.costBasis == null ? null : total.costBasis + p.costBasis;
+    total.realizedGain = total.realizedGain == null || p.realizedGain == null ? null : total.realizedGain + p.realizedGain;
     total.totalFees += p.totalFees;
   }
-  total.averagePrice = total.quantity > EPSILON ? total.costBasis / total.quantity : 0;
+  total.averagePrice = total.costBasis == null ? null : total.quantity > EPSILON ? total.costBasis / total.quantity : 0;
   return total;
 }
 
@@ -94,9 +102,13 @@ function calculateAccountPosition(trades: TradeInput[]): Position {
   let costBasis = 0;
   let realizedGain = 0;
   let totalFees = 0;
+  // The units held include some with an unknown cost. With the average cost method they mix with the others.
+  let costUnknown = false;
+  let realizedUnknown = false;
 
   for (const t of sorted) {
     totalFees += t.fee;
+    if (hasUnknownCost(t)) costUnknown = true;
     if (t.type !== "SELL") {
       quantity += t.quantity;
       bought += t.quantity;
@@ -104,21 +116,24 @@ function calculateAccountPosition(trades: TradeInput[]): Position {
     } else {
       const average = quantity > EPSILON ? costBasis / quantity : 0;
       const sold = Math.min(t.quantity, quantity);
+      if (costUnknown && sold > 0) realizedUnknown = true;
       realizedGain += sold * t.unitPrice - t.fee - sold * average;
       costBasis -= sold * average;
       quantity -= sold;
       if (quantity < tolerance(bought)) {
+        // Everything is sold: what is bought after this has a known cost again.
         quantity = 0;
         costBasis = 0;
+        costUnknown = false;
       }
     }
   }
 
   return {
     quantity,
-    costBasis,
-    averagePrice: quantity > EPSILON ? costBasis / quantity : 0,
-    realizedGain,
+    costBasis: costUnknown ? null : costBasis,
+    averagePrice: costUnknown ? null : quantity > EPSILON ? costBasis / quantity : 0,
+    realizedGain: realizedUnknown ? null : realizedGain,
     totalFees,
   };
 }

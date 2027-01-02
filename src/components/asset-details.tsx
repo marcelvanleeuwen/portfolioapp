@@ -5,9 +5,9 @@ import { addTransaction, updateTransaction } from "@/app/actions";
 import { ASSET_TYPES, assetPath, displaySymbol, TRANSACTION_TYPES, type AssetType } from "@/lib/asset-types";
 import { paymentCurrencies } from "@/lib/currencies";
 import { db } from "@/lib/db";
-import { date, dateTime, gainColor, money, number, percent, plainNumber, price } from "@/lib/format";
+import { date, dateTime, gainColor, money, moneyOrUnknown, number, percent, plainNumber, price } from "@/lib/format";
 import { BASE_CURRENCY, pricesIn } from "@/lib/market";
-import { replacedByStart } from "@/lib/holdings";
+import { hasUnknownCost, replacedByStart } from "@/lib/holdings";
 import { accountOptions } from "@/lib/platforms";
 import { getHolding } from "@/lib/portfolio";
 import { accountTable, transactionTable } from "@/lib/schema";
@@ -61,12 +61,16 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Price" value={price(h.price, h.currency)} sub={dateTime(h.priceTime)} />
-        <Stat label="Quantity" value={number(h.quantity)} sub={`avg. ${price(h.averagePrice, h.currency)}`} />
-        <Stat label="Value" value={money(h.value, h.currency)} sub={`invested ${money(h.costBasis, h.currency)}`} />
+        <Stat
+          label="Quantity"
+          value={number(h.quantity)}
+          sub={`avg. ${h.averagePrice == null ? "unknown" : price(h.averagePrice, h.currency)}`}
+        />
+        <Stat label="Value" value={money(h.value, h.currency)} sub={`invested ${moneyOrUnknown(h.costBasis, h.currency)}`} />
         <Stat
           label="Result"
-          value={money(h.unrealizedGain, h.currency)}
-          sub={`${percent(h.unrealizedGainPct)} · realised ${money(h.realizedGain, h.currency)}`}
+          value={h.costBasis == null ? "unknown" : money(h.unrealizedGain, h.currency)}
+          sub={`${percent(h.unrealizedGainPct)} · realised ${moneyOrUnknown(h.realizedGain, h.currency)}`}
           className={gainColor(h.unrealizedGain)}
         />
       </section>
@@ -89,7 +93,8 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
                 type: editing.type,
                 date: editing.date.toISOString().slice(0, 10),
                 quantity: plainNumber(editing.quantity),
-                unitPrice: plainNumber(editing.unitPrice),
+                // A starting amount without a price keeps an empty price field.
+                unitPrice: hasUnknownCost(editing) ? "" : plainNumber(editing.unitPrice),
                 fee: plainNumber(editing.fee),
                 currency: editing.currency,
                 note: editing.note ?? "",
@@ -122,6 +127,7 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
               <tbody>
                 {transactions.map((t) => {
                   const total = t.type === "SELL" ? t.quantity * t.unitPrice - t.fee : t.quantity * t.unitPrice + t.fee;
+                  const unknown = hasUnknownCost(t);
                   const notCounted = replaced.has(t);
                   const rowClass = [t.id === editing?.id && "bg-zinc-100 dark:bg-zinc-800", notCounted && "text-zinc-400 dark:text-zinc-500"]
                     .filter(Boolean)
@@ -140,11 +146,11 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
                         </span>
                       </td>
                       <td className="num">{number(t.quantity)}</td>
-                      <td className="num">{t.type === "REWARD" ? "–" : price(t.unitPrice, t.currency)}</td>
+                      <td className="num">{t.type === "REWARD" ? "–" : unknown ? "unknown" : price(t.unitPrice, t.currency)}</td>
                       <td className="num">{t.type === "REWARD" || t.type === "START" ? "–" : money(t.fee, t.currency)}</td>
                       <td className="num">
-                        {t.type === "REWARD" ? "free" : money(total, t.currency)}
-                        {t.currency !== h.currency && (
+                        {t.type === "REWARD" ? "free" : unknown ? "unknown" : money(total, t.currency)}
+                        {t.currency !== h.currency && !unknown && (
                           <div className="text-xs text-zinc-500">{money(total * t.fxRate, h.currency)}</div>
                         )}
                       </td>

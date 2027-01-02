@@ -12,7 +12,6 @@ import { db } from "@/lib/db";
 import { date as formatDate, isDate, today } from "@/lib/format";
 import { sellsMoreThanHeld, startDate, type TradeInput } from "@/lib/holdings";
 import { withoutValues } from "@/lib/log";
-import { getDailyClose } from "@/lib/bitvavo";
 import { BASE_CURRENCY, getDailyRate, lookupAsset } from "@/lib/market";
 import { parseNumber } from "@/lib/parse-number";
 import { verifyPassword } from "@/lib/password";
@@ -154,22 +153,25 @@ async function readTransactionForm(
   const typeText = String(formData.get("type"));
   const isCrypto = asset?.type === "CRYPTO";
   const isReward = typeText === "REWARD" && isCrypto;
-  // A starting amount: only the quantity is entered, the price of that day is looked up below.
+  // A starting amount: the quantity, and the average price if you know it. Without a price it is stored as 0: unknown.
   const isStart = typeText === "START" && isCrypto;
   const type = isStart ? "START" : isReward ? "REWARD" : typeText === "SELL" ? "SELL" : "BUY";
-  const noPrice = isReward || isStart;
+  const priceText = String(formData.get("unitPrice") ?? "").trim();
+  const unknownPrice = isStart && priceText === "";
+  const noPrice = isReward || unknownPrice;
   const dateText = String(formData.get("date") ?? "");
   const date = new Date(`${dateText}T00:00:00Z`);
   const numbers = {
     quantity: parseNumber(String(formData.get("quantity") ?? "")),
-    // A reward is free and a starting amount uses the price of its day, so the form has no price and fee for them.
-    unitPrice: noPrice ? 0 : parseNumber(String(formData.get("unitPrice") ?? "")),
-    fee: noPrice ? 0 : parseNumber(String(formData.get("fee") ?? "").trim() || "0"),
+    // A reward is free, so the form has no price and fee for it. A starting amount has no fee.
+    unitPrice: noPrice ? 0 : parseNumber(priceText),
+    fee: isReward || isStart ? 0 : parseNumber(String(formData.get("fee") ?? "").trim() || "0"),
   };
   const unclear = (["quantity", "unitPrice", "fee"] as const).find((k) => numbers[k] === "ambiguous");
   const [quantity, fee] = [numbers.quantity, numbers.fee].map(Number);
-  let unitPrice = Number(numbers.unitPrice);
-  const currency = noPrice ? asset.currency : String(formData.get("currency") ?? asset?.currency);
+  const unitPrice = Number(numbers.unitPrice);
+  // Without a price there is nothing to convert, so it is stored in the currency of the coin itself.
+  const currency = noPrice ? asset?.currency ?? "" : String(formData.get("currency") ?? asset?.currency);
   const note = String(formData.get("note") ?? "").trim() || null;
 
   const values = Object.fromEntries(
@@ -191,20 +193,13 @@ async function readTransactionForm(
   else if (!noPrice && !(unitPrice > 0)) error = "The price must be more than 0.";
   else if (!(fee >= 0)) error = "The fee must be 0 or more.";
 
-  if (!error && isStart && asset) {
-    // Coins are stored as a Bitvavo market in euros (BTC-EUR), so this is already in the asset's currency.
-    // Always looked up again, also when editing, so that saving again corrects a wrong price.
-    // If Bitvavo cannot be reached, an edit that keeps the date keeps the saved price.
-    const sameDay = previous?.type === "START" && previous.date.getTime() === date.getTime();
-    const close = (await getDailyClose(asset.symbol, date)) ?? (sameDay ? previous.unitPrice : null);
-    if (close) unitPrice = close;
-    else error = "There is no price for this coin on that date. Try again later, or choose another date.";
-  }
-
   let fxRate = 1;
-  if (!error && previous?.currency === currency && previous.date.getTime() === date.getTime()) {
+  // Without a price there is nothing to convert.
+  if (error || noPrice) {
+    // fxRate stays 1.
+  } else if (previous?.currency === currency && previous.date.getTime() === date.getTime()) {
     fxRate = previous.fxRate;
-  } else if (!error && asset) {
+  } else if (asset) {
     const rate = await getDailyRate(currency, asset.currency, date);
     if (rate) fxRate = rate;
     else error = `There is no ${currency} rate for this date. Try again later, or enter the price in ${asset.currency}.`;
