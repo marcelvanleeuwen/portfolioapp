@@ -6,7 +6,7 @@ It runs on my own Kubernetes cluster.
 
 ## What it does
 
-- Log in with one password (encrypted session cookie)
+- Log in with a username, a password and a code from an authenticator app (2FA), with an encrypted session cookie
 - Search for **ETFs** by ticker, name or ISIN (Yahoo Finance) and add them
 - Search for **crypto** by ticker or name and add your coins
 - Keep track of several **accounts**, at brokers and crypto exchanges, with their own holdings and totals
@@ -40,7 +40,7 @@ Then set up the app:
 ```bash
 npm install
 cp .env.example .env                  # fill in DATABASE_URL and the secrets
-npm run hash-password                 # makes APP_PASSWORD_HASH
+npm run setup-login                   # username, password and 2FA (QR code)
 npm run db:migrate                    # creates the tables
 npm run dev                           # http://localhost:3000
 ```
@@ -69,7 +69,8 @@ The Kubernetes files are in my gitops repository (`apps/portfolioapp`), which Fl
 To deploy a new version, put the new image tag in `apps/portfolioapp/app.yaml` there.
 
 - The image has no secrets. They come from environment variables at start (see `.env.example`). A Kubernetes
-  Secret holds `APP_PASSWORD_HASH`, `SESSION_SECRET` and `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`.
+  Secret holds `APP_USERNAME`, `APP_PASSWORD_HASH`, `APP_TOTP_SECRET`, `SESSION_SECRET` and
+  `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`. Set the login there with `node scripts/set-portfolio-login.mjs` in the gitops repository.
 - `DATABASE_URL` comes from the PostgreSQL database that CloudNativePG makes in the cluster.
 - The container starts with `scripts/start.mjs`, which also updates the database.
 - The health check is `GET /api/health`.

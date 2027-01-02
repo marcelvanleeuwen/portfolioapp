@@ -7,6 +7,11 @@ export type SessionData = { loggedIn?: boolean };
 
 const SESSION_COOKIE = "portfolio_session";
 
+/** Whether the login cookie is only sent over HTTPS. */
+export function secureCookie() {
+  return process.env.NODE_ENV === "production" && process.env.COOKIE_SECURE !== "false";
+}
+
 function options(): SessionOptions {
   const password = process.env.SESSION_SECRET;
   if (!password || password.length < 32) {
@@ -19,7 +24,7 @@ function options(): SessionOptions {
     cookieOptions: {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production" && process.env.COOKIE_SECURE !== "false",
+      secure: secureCookie(),
     },
   };
 }

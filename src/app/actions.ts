@@ -1,7 +1,9 @@
 "use server";
 
 import { and, eq, ne } from "drizzle-orm";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { checkAccountName, readAccount } from "@/lib/accounts";
 import { assetPath, type AssetType } from "@/lib/asset-types";
@@ -15,18 +17,39 @@ import { parseNumber } from "@/lib/parse-number";
 import { verifyPassword } from "@/lib/password";
 import { PLATFORMS } from "@/lib/platforms";
 import { accountTable, assetTable, quoteTable, transactionTable } from "@/lib/schema";
-import { getSession, requireLogin } from "@/lib/session";
+import { getSession, requireLogin, secureCookie } from "@/lib/session";
+import { verifyCode } from "../../scripts/totp.mjs";
 
 export type FormState = { error?: string; ok?: boolean; values?: Record<string, string>; at?: number };
 
 // ---------- Login ----------
 
 const failedLogins = { count: 0, last: 0 };
+// The step of the last 2FA code that was used, so the same code cannot log in twice (per server instance).
+let lastCodeStep = 0;
+
+/** Compares without leaking through timing how much of the text was right. */
+function sameText(a: string, b: string) {
+  const digest = (text: string) => createHash("sha256").update(text.normalize("NFC")).digest();
+  return timingSafeEqual(digest(a), digest(b));
+}
 
 export async function login(_prev: FormState, formData: FormData): Promise<FormState> {
+  const username = String(formData.get("username") ?? "").trim();
   const password = String(formData.get("password") ?? "");
-  const hash = process.env.APP_PASSWORD_HASH;
-  if (!hash) return { error: "APP_PASSWORD_HASH is not set on the server." };
+  const code = String(formData.get("code") ?? "");
+  const { APP_USERNAME: expectedUser, APP_PASSWORD_HASH: hash, APP_TOTP_SECRET: secret } = process.env;
+  if (!expectedUser || !hash || !secret) {
+    return { error: "The login is not set up on the server. Run npm run setup-login (in the cluster: the login script in the gitops repository)." };
+  }
+
+  // A browser does not keep a secure cookie from a page opened over plain http (except on localhost).
+  // Without this check the login seems to work, but every next click goes back to the login page.
+  const origin = (await headers()).get("origin");
+  const host = origin ? new URL(origin).hostname : "";
+  if (secureCookie() && origin?.startsWith("http://") && host !== "localhost" && host !== "127.0.0.1") {
+    return { error: "Open the app over HTTPS (through your reverse proxy). Over http the login cookie is not kept. To test without HTTPS, set COOKIE_SECURE=false on the server." };
+  }
 
   // Slow down repeated wrong guesses (per server instance).
   if (Date.now() - failedLogins.last > 15 * 60 * 1000) failedLogins.count = 0;
@@ -35,8 +58,17 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
   failedLogins.last = Date.now();
   if (earlier > 0) await new Promise((r) => setTimeout(r, Math.min(earlier, 10) * 1000));
 
-  if (!(await verifyPassword(password, hash))) return { error: "Wrong password." };
+  // Check all three before answering, and do not say which one was wrong.
+  const userOk = sameText(username, expectedUser);
+  const passwordOk = await verifyPassword(password, hash);
+  const step = verifyCode(secret, code);
+  const codeOk = step !== null && step > lastCodeStep;
+  if (!(userOk && passwordOk && codeOk)) {
+    const used = userOk && passwordOk && step !== null;
+    return { error: used ? "This code was already used. Wait for the next code." : "Wrong username, password or code." };
+  }
 
+  lastCodeStep = step;
   failedLogins.count = 0;
   const session = await getSession();
   session.loggedIn = true;

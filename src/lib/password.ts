@@ -1,6 +1,6 @@
 import { scrypt, timingSafeEqual } from "node:crypto";
 
-// Format: scrypt:<salt hex>:<hash hex>, made by scripts/hash-password.mjs
+// Format: scrypt:<salt hex>:<hash hex>, made by scripts/setup-login.mjs
 const KEY_LENGTH = 64;
 
 function derive(password: string, salt: Buffer): Promise<Buffer> {
