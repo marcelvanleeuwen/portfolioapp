@@ -58,9 +58,10 @@ export async function lookupCoin(symbol: string): Promise<Coin | null> {
 export async function getDailyClose(market: string, date: Date): Promise<number | null> {
   const day = date.getTime();
   try {
-    // Newest day first: [time, open, high, low, close, volume]
+    // Newest day first: [time, open, high, low, close, volume]. Bitvavo only returns candles that end
+    // before `end`, so `end` is the end of the day itself: one millisecond less would give the day before.
     const candles = await get<[number, string, string, string, string, string][]>(
-      `/${market}/candles?interval=1d&start=${day - 7 * DAY_MS}&end=${day + DAY_MS - 1}`,
+      `/${market}/candles?interval=1d&start=${day - 7 * DAY_MS}&end=${day + DAY_MS}`,
     );
     return candles.length > 0 ? Number(candles[0][4]) : null;
   } catch (error) {
