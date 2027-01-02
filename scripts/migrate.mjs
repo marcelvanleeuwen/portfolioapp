@@ -1,4 +1,4 @@
-// Applies the migrations in drizzle/ to the database. Safe to run again, and on several nodes at once.
+// Applies the migrations in drizzle/ to the database. Safe to run again, and by several copies of the app at once.
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -7,7 +7,7 @@ import pg from "pg";
 import { withStandardSslMode } from "./connection-string.mjs";
 
 const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
-const LOCK_ID = 727_001; // any fixed number, as long as every node uses the same one
+const LOCK_ID = 727_001; // any fixed number, as long as every copy of the app uses the same one
 
 export async function migrateDatabase() {
   if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");

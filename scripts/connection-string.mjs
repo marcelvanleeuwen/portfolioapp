@@ -1,6 +1,6 @@
 /**
- * Orbit's database URL ends in sslmode=require. The pg driver reads that as "also verify the
- * certificate", which fails on a self-signed one. This restores the standard PostgreSQL meaning:
+ * With sslmode=require, the pg driver also verifies the certificate, which fails on a self-signed
+ * one (like the local database). This restores the standard PostgreSQL meaning:
  * encrypted, without certificate verification. Use sslmode=verify-full to verify.
  * @param {string} connectionString
  */

@@ -1,7 +1,7 @@
 // Production start: runs the web server and applies database migrations next to it.
-// Orbit ignores a failing pre-deploy.sh, and on Flux the database can come up later than the app
-// (first start, or a standby node that becomes primary). So we keep trying until it works.
-// The migration takes a database lock, so it is safe if several nodes do this at the same time.
+// The database can come up later than the app (first start, or after a restart of the database),
+// so we keep trying until it works.
+// The migration takes a database lock, so it is safe if several copies of the app do this at the same time.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";

@@ -1,18 +1,6 @@
-import { execSync } from "node:child_process";
 import type { NextConfig } from "next";
 
-// Flux Orbit builds the app separately on every node. All nodes must share the
-// same build ID, so we use the Git commit hash that Orbit checked out.
-function gitCommit(): string | null {
-  try {
-    return execSync("git rev-parse HEAD").toString().trim();
-  } catch {
-    return null;
-  }
-}
-
 const nextConfig: NextConfig = {
-  generateBuildId: async () => gitCommit(),
   poweredByHeader: false,
   // Other websites may not show this app inside their own page, where they could trick you into clicking.
   headers: async () => [
