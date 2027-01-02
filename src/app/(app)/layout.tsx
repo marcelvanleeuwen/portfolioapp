@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { logout } from "@/app/actions";
+import { Logo } from "@/components/logo";
 import { requireLogin } from "@/lib/session";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
@@ -8,7 +9,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
       <header className="mb-8 flex items-center justify-between">
         <nav className="flex flex-wrap items-center gap-1">
-          <Link href="/" className="mr-4 font-semibold">Portfolio</Link>
+          <Link href="/" className="mr-4 flex items-center gap-2 font-semibold">
+            <Logo />
+            <span>Portfolio</span>
+          </Link>
           <Link href="/" className="btn-ghost">Overview</Link>
           <Link href="/accounts" className="btn-ghost">Accounts</Link>
           <Link href="/etfs/new" className="btn-ghost">Add ETF</Link>
