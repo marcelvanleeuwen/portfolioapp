@@ -2,7 +2,7 @@
 // After a change here: `npm run db:generate` writes a migration to drizzle/, `npm run db:migrate` applies it.
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { date, doublePrecision, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { date, doublePrecision, foreignKey, index, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const assetType = pgEnum("AssetType", ["ETF", "CRYPTO"]);
 export const transactionType = pgEnum("TransactionType", ["BUY", "SELL", "REWARD", "START"]);
@@ -103,20 +103,3 @@ export const fxRateTable = pgTable("FxRate", {
   rate: doublePrecision().notNull(),
   fetchedAt: time().notNull(),
 });
-
-/** The last price of a year per asset, in the asset's currency. A year that is over does not change, so it is fetched once. */
-export const yearCloseTable = pgTable(
-  "YearClose",
-  {
-    assetId: text().notNull(),
-    year: integer().notNull(),
-    close: doublePrecision().notNull(),
-    currency: text().notNull(),
-  },
-  (t) => [
-    primaryKey({ name: "YearClose_pkey", columns: [t.assetId, t.year] }),
-    foreignKey({ name: "YearClose_assetId_fkey", columns: [t.assetId], foreignColumns: [assetTable.id] })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
-  ],
-);

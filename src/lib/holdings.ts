@@ -142,35 +142,3 @@ function accountSellsMoreThanHeld(trades: TradeInput[]): boolean {
   }
   return false;
 }
-
-/** Units and average price of one account at the end of a day. Trades must be in the currency of the investment. */
-export function accountPositionOn(trades: TradeInput[], accountId: string, date: Date): Position {
-  return calculatePosition(trades.filter((t) => t.accountId === accountId && t.date.getTime() <= date.getTime()));
-}
-
-/**
- * Moving units to another account: a sale in the one and a buy in the other at the average price, so the cost
- * moves along and nothing is gained or lost. `quantity` undefined means everything.
- */
-export function planMove(
-  trades: TradeInput[],
-  fromAccountId: string,
-  date: Date,
-  quantity?: number,
-): { quantity: number; unitPrice: number } | { error: string } {
-  const position = accountPositionOn(trades, fromAccountId, date);
-  if (position.quantity <= EPSILON) return { error: "This account had none on that date." };
-  const moved = quantity ?? position.quantity;
-  if (!(moved > 0)) return { error: "The quantity must be more than 0." };
-  if (moved > position.quantity + tolerance(position.quantity)) return { error: "That is more than this account had on that date." };
-  return { quantity: Math.min(moved, position.quantity), unitPrice: position.averagePrice };
-}
-
-/** How many units to sell so that the account holds `balance` on that date: 0 if it already does. */
-export function planMatch(trades: TradeInput[], accountId: string, date: Date, balance: number): { quantity: number } | { error: string } {
-  if (!(balance >= 0)) return { error: "The balance must be 0 or more." };
-  const held = accountPositionOn(trades, accountId, date).quantity;
-  const difference = held - balance;
-  if (difference < -tolerance(held + balance)) return { error: "The exchange shows more: add a buy or reward for the difference." };
-  return { quantity: difference > tolerance(held) ? difference : 0 };
-}

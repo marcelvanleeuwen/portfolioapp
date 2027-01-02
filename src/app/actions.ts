@@ -10,13 +10,13 @@ import { assetPath, type AssetType } from "@/lib/asset-types";
 import { paymentCurrencies } from "@/lib/currencies";
 import { db } from "@/lib/db";
 import { date as formatDate, isDate, today } from "@/lib/format";
-import { planMatch, planMove, sellsMoreThanHeld, startDate, type TradeInput } from "@/lib/holdings";
+import { sellsMoreThanHeld, startDate, type TradeInput } from "@/lib/holdings";
 import { withoutValues } from "@/lib/log";
 import { getDailyClose } from "@/lib/bitvavo";
 import { BASE_CURRENCY, getDailyRate, lookupAsset } from "@/lib/market";
 import { parseNumber } from "@/lib/parse-number";
 import { verifyPassword } from "@/lib/password";
-import { isExchange, PLATFORMS } from "@/lib/platforms";
+import { PLATFORMS } from "@/lib/platforms";
 import { accountTable, assetTable, quoteTable, transactionTable } from "@/lib/schema";
 import { getSession, requireLogin, secureCookie } from "@/lib/session";
 import { verifyCode } from "../../scripts/totp.mjs";
@@ -184,8 +184,8 @@ async function readTransactionForm(
   else if (!isDate(dateText)) error = "Enter a valid date.";
   else if (dateText > today()) error = "The date is in the future.";
   else if (unclear) {
-    const plain = values[unclear].trim().replace(".", "");
-    const decimal = values[unclear].trim().replace(".", ",");
+    const plain = values[unclear].trim().replace(",", "");
+    const decimal = values[unclear].trim().replace(",", ".");
     error = `${values[unclear].trim()} can mean two things. Enter ${plain} or ${decimal}.`;
   } else if (!(quantity > 0)) error = "The quantity must be more than 0.";
   else if (!noPrice && !(unitPrice > 0)) error = "The price must be more than 0.";
@@ -343,90 +343,6 @@ export async function updateTransaction(transactionId: string, _prev: FormState,
   );
   revalidatePath("/", "layout");
   redirect(asset ? assetPath(asset) : "/");
-}
-
-// ---------- Moving units and matching a balance ----------
-
-/** The form fields, the date and the coin with its transactions and accounts, or an error. */
-async function readBalanceForm(assetId: string, formData: FormData, fields: string[]) {
-  const values = Object.fromEntries(fields.map((k) => [k, String(formData.get(k) ?? "").trim()]));
-  const fail = (error: string): FormState => ({ error, values, at: Date.now() });
-  const [asset] = await db.select().from(assetTable).where(eq(assetTable.id, assetId));
-  if (!asset || asset.type !== "CRYPTO") return { fail, error: "This coin no longer exists." } as const;
-  if (!isDate(values.date)) return { fail, error: "Enter a valid date." } as const;
-  if (values.date > today()) return { fail, error: "The date is in the future." } as const;
-  const [transactions, accounts] = await Promise.all([
-    db.select().from(transactionTable).where(eq(transactionTable.assetId, assetId)),
-    db.select().from(accountTable),
-  ]);
-  // Coins are only in exchange accounts: a broker account cannot be chosen.
-  const exchanges = accounts.filter(isExchange);
-  // Prices and fees in the currency of the coin, as the position is calculated.
-  const trades = transactions.map((t) => ({ ...t, unitPrice: t.unitPrice * t.fxRate, fee: t.fee * t.fxRate }));
-  return { fail, values, asset, transactions, trades, accounts: exchanges, date: new Date(`${values.date}T00:00:00Z`) } as const;
-}
-
-/** A sale or buy added by moving or matching: no fee, in the currency of the coin. */
-function balanceRow(assetId: string, currency: string, accountId: string, type: "BUY" | "SELL", date: Date, quantity: number, unitPrice: number, note: string) {
-  return { assetId, accountId, type, date, quantity, unitPrice, fee: 0, currency, fxRate: 1, note };
-}
-
-/** Moves units of a coin to another account, with their cost: a sale and a buy at the average price. */
-export async function moveUnits(assetId: string, _prev: FormState, formData: FormData): Promise<FormState> {
-  await requireLogin();
-  const form = await readBalanceForm(assetId, formData, ["from", "to", "date", "quantity"]);
-  if (form.error) return form.fail(form.error);
-  const { fail, values, asset, transactions, trades, accounts, date } = form;
-  const from = accounts.find((a) => a.id === values.from);
-  const to = accounts.find((a) => a.id === values.to);
-  if (!from || !to) return fail("Choose both accounts.");
-  if (from.id === to.id) return fail("Choose two different accounts.");
-  const typed = values.quantity ? parseNumber(values.quantity) : undefined;
-  if (typed === "ambiguous") return fail(`${values.quantity} can mean two things. Enter ${values.quantity.replace(".", "")} or ${values.quantity.replace(".", ",")}.`);
-  if (typed !== undefined && !(typed > 0)) return fail("The quantity must be more than 0.");
-
-  const plan = planMove(trades, from.id, date, typed);
-  if ("error" in plan) return fail(plan.error);
-  const rows = [
-    balanceRow(assetId, asset.currency, from.id, "SELL", date, plan.quantity, plan.unitPrice, `Moved to ${to.name}`),
-    balanceRow(assetId, asset.currency, to.id, "BUY", date, plan.quantity, plan.unitPrice, `Moved from ${from.name}`),
-  ];
-  for (const row of rows) {
-    const notCounted = beforeStart(transactions, row);
-    if (notCounted) return fail(notCounted);
-  }
-  if (sellsMoreThanHeld([...transactions, ...rows])) return fail("A later sale in this account needs these units. Move fewer, or use a later date.");
-
-  await withoutValues(() => db.insert(transactionTable).values(rows));
-  revalidatePath("/", "layout");
-  return { ok: true, at: Date.now() };
-}
-
-/** Sells the difference so that an account holds what the exchange shows, at the close of that day. */
-export async function matchBalance(assetId: string, _prev: FormState, formData: FormData): Promise<FormState> {
-  await requireLogin();
-  const form = await readBalanceForm(assetId, formData, ["accountId", "date", "balance"]);
-  if (form.error) return form.fail(form.error);
-  const { fail, values, asset, transactions, trades, accounts, date } = form;
-  const account = accounts.find((a) => a.id === values.accountId);
-  if (!account) return fail("Choose an account.");
-  const balance = parseNumber(values.balance);
-  if (balance === "ambiguous") return fail(`${values.balance} can mean two things. Enter ${values.balance.replace(".", "")} or ${values.balance.replace(".", ",")}.`);
-  if (Number.isNaN(balance)) return fail("Enter the balance as a number.");
-
-  const plan = planMatch(trades, account.id, date, balance);
-  if ("error" in plan) return fail(plan.error);
-  if (plan.quantity === 0) return { ok: true, at: Date.now() };
-  const close = await getDailyClose(asset.symbol, date);
-  if (!close) return fail("The price of that day could not be fetched. Please try again in a moment.");
-  const row = balanceRow(assetId, asset.currency, account.id, "SELL", date, plan.quantity, close, `Matched with ${account.name} balance`);
-  const notCounted = beforeStart(transactions, row);
-  if (notCounted) return fail(notCounted);
-  if (sellsMoreThanHeld([...transactions, row])) return fail("A later sale in this account needs these units. Use a later date.");
-
-  await withoutValues(() => db.insert(transactionTable).values(row));
-  revalidatePath("/", "layout");
-  return { ok: true, at: Date.now() };
 }
 
 export async function deleteTransaction(transactionId: string): Promise<FormState> {

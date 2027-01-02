@@ -1,22 +1,19 @@
 import { asc, desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addTransaction, matchBalance, moveUnits, updateTransaction } from "@/app/actions";
+import { addTransaction, updateTransaction } from "@/app/actions";
 import { ASSET_TYPES, assetPath, displaySymbol, TRANSACTION_TYPES, type AssetType } from "@/lib/asset-types";
 import { paymentCurrencies } from "@/lib/currencies";
 import { db } from "@/lib/db";
-import { date, dateTime, gainColor, money, number, percent, plainNumber, price, today } from "@/lib/format";
-import { BASE_CURRENCY, getYearCloses, pricesIn } from "@/lib/market";
-import { accountPositionOn, replacedByStart } from "@/lib/holdings";
-import { accountOptions, isExchange } from "@/lib/platforms";
-import { yearlyReturns, yearsNeedingClose } from "@/lib/returns";
+import { date, dateTime, gainColor, money, number, percent, plainNumber, price } from "@/lib/format";
+import { BASE_CURRENCY, pricesIn } from "@/lib/market";
+import { replacedByStart } from "@/lib/holdings";
+import { accountOptions } from "@/lib/platforms";
 import { getHolding } from "@/lib/portfolio";
 import { accountTable, transactionTable } from "@/lib/schema";
-import { BalanceTools } from "./balance-tools";
 import { DeleteAssetButton, DeleteTransactionButton } from "./delete-buttons";
 import { IsinForm } from "./isin-form";
 import { TransactionForm } from "./transaction-form";
-import { YearlyReturns } from "./yearly-returns";
 
 /** One investment with its transactions. The page that shows this must check the login first. */
 export async function AssetDetails({ id, type, edit }: { id: string; type: AssetType; edit?: string | string[] }) {
@@ -34,14 +31,7 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
   const info = ASSET_TYPES[type];
   const path = assetPath(h);
   const currencies = paymentCurrencies(h, BASE_CURRENCY);
-  // Prices and fees in the currency of the asset, for the result per year.
-  const trades = transactions.map((t) => ({ ...t, unitPrice: t.unitPrice * t.fxRate, fee: t.fee * t.fxRate }));
-  const now = new Date(`${today()}T00:00:00Z`);
-  const [suggestedPrices, closes] = await Promise.all([
-    pricesIn(h.price, h.currency, currencies),
-    getYearCloses(h, yearsNeedingClose(trades, now)),
-  ]);
-  const returns = yearlyReturns(trades, closes, h.price, now);
+  const suggestedPrices = await pricesIn(h.price, h.currency, currencies);
 
   const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
   // Transactions before a starting amount in the same account: shown, but no longer counted.
@@ -80,8 +70,6 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
           className={gainColor(h.unrealizedGain)}
         />
       </section>
-
-      {returns.length > 0 && <YearlyReturns rows={returns} currency={h.currency} />}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <section id="transaction" className="card scroll-mt-4 lg:col-span-1">
@@ -174,15 +162,6 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
           )}
         </section>
       </div>
-
-      {type === "CRYPTO" && accounts.filter(isExchange).length >= 2 && transactions.length > 0 && (
-        <BalanceTools
-          symbol={displaySymbol(h)}
-          accounts={accounts.filter(isExchange).map((a) => ({ id: a.id, name: a.name, quantity: accountPositionOn(trades, a.id, now).quantity }))}
-          move={moveUnits.bind(null, h.id)}
-          match={matchBalance.bind(null, h.id)}
-        />
-      )}
 
       <section className={`card flex flex-wrap items-end gap-4 ${type === "ETF" ? "justify-between" : "justify-end"}`}>
         {type === "ETF" && <IsinForm assetId={h.id} isin={h.isin} />}

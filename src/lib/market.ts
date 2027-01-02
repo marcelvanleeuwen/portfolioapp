@@ -1,10 +1,10 @@
 import "server-only";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import YahooFinance from "yahoo-finance2";
 import type { AssetType } from "./asset-types";
 import { getDailyClose, getPrice, getTickers, lookupCoin, searchCoins } from "./bitvavo";
 import { db } from "./db";
-import { assetTable, fxRateTable, quoteTable, yearCloseTable } from "./schema";
+import { assetTable, fxRateTable, quoteTable } from "./schema";
 
 // ETFs: Yahoo Finance, the same free source Ghostfolio uses by default.
 // Coins: only Bitvavo. Exchange rates between normal currencies: Yahoo.
@@ -204,84 +204,27 @@ async function saveQuote(assetId: string, data: { price: number; currency: strin
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** How long after the end of a year (UTC) its last price is final */
-const YEAR_SETTLED_MS = 3 * 60 * 60 * 1000;
 
 /** The rate at the end of a day, or of the last day before it that had one. Null if it cannot be found. */
 export async function getDailyRate(from: string, to: string, date: Date): Promise<number | null> {
   if (from === to) return 1;
+  const day = date.getTime();
   if (from === "USDC") return getDailyClose(`${from}-${to}`, date);
   // Bitvavo does not trade these. They follow the dollar, so use the dollar rate.
   const symbol = `${["USDT", "USDG"].includes(from) ? "USD" : from}${to}=X`;
-  return (await yahooDailyClose(symbol, date))?.close ?? null;
-}
-
-/** The close of a day on Yahoo, or of the last day in the week before it that had one. Null if there is none. */
-async function yahooDailyClose(symbol: string, date: Date): Promise<{ close: number; currency: string | null } | null> {
-  const day = date.getTime();
   try {
-    const { meta, quotes } = await yf.chart(symbol, {
-      period1: new Date(day - 7 * DAY_MS), // currencies and exchanges are closed at the weekend
+    const { quotes } = await yf.chart(symbol, {
+      period1: new Date(day - 7 * DAY_MS), // currencies are not traded at the weekend
       period2: new Date(day + DAY_MS),
       interval: "1d",
     });
     // Yahoo dates currency days from midnight in London, which can be 23:00 UTC the day before.
     const known = quotes.filter((q) => q.close && q.date.getTime() + 2 * 60 * 60 * 1000 < day + DAY_MS);
-    const close = known.at(-1)?.close;
-    return close ? { close, currency: meta.currency ?? null } : null;
+    return known.at(-1)?.close ?? null;
   } catch (error) {
-    console.error(`Could not fetch the ${symbol} close`, error);
+    console.error(`Could not fetch the ${symbol} rate`, error);
     return null;
   }
-}
-
-/**
- * The last price of each of these years, in the currency of the asset. Years that are over do not change,
- * so a price is fetched once and then read from the database. A year whose price cannot be found is left out.
- * To correct a wrong price: delete its row from "YearClose", it is then fetched again.
- */
-export async function getYearCloses(
-  asset: { id: string; type: AssetType; symbol: string; currency: string },
-  years: number[],
-): Promise<Map<number, number>> {
-  if (years.length === 0) return new Map();
-  const saved = await db
-    .select()
-    .from(yearCloseTable)
-    .where(and(eq(yearCloseTable.assetId, asset.id), inArray(yearCloseTable.year, years)));
-  const closes = new Map(saved.filter((r) => r.currency === asset.currency).map((r) => [r.year, r.close]));
-  const key = (year: number) => `year-close:${asset.id}:${year}`;
-  // Only years that are over in UTC too, with some margin: before that the last day's candle is still running.
-  // A year that could not be found is tried again a day later (a coin that was not on Bitvavo yet stays missing).
-  const missing = years.filter(
-    (y) => !closes.has(y) && Date.now() >= Date.UTC(y + 1, 0, 1) + YEAR_SETTLED_MS && Date.now() - (failedAt.get(key(y)) ?? 0) >= DAY_MS,
-  );
-  if (missing.length === 0) return closes;
-
-  const found = await Promise.all(
-    missing.map(async (year) => {
-      const lastDay = new Date(Date.UTC(year, 11, 31));
-      if (asset.type === "CRYPTO") return { year, close: await getDailyClose(asset.symbol, lastDay), currency: asset.currency };
-      const quote = await yahooDailyClose(asset.symbol, lastDay);
-      if (!quote) return { year, close: null, currency: asset.currency };
-      const { price, currency } = normalizePrice(quote.close, quote.currency ?? asset.currency);
-      return { year, close: price, currency };
-    }),
-  );
-  const usable = found.filter((f): f is { year: number; close: number; currency: string } => f.close != null && f.currency === asset.currency);
-  for (const f of found) if (!usable.some((u) => u.year === f.year)) failedAt.set(key(f.year), Date.now());
-  if (usable.length > 0) {
-    await db
-      .insert(yearCloseTable)
-      .values(usable.map((f) => ({ assetId: asset.id, ...f })))
-      // Replaces a row in another currency, which is not used.
-      .onConflictDoUpdate({
-        target: [yearCloseTable.assetId, yearCloseTable.year],
-        set: { close: sql`excluded.close`, currency: sql`excluded.currency` },
-      });
-  }
-  for (const f of usable) closes.set(f.year, f.close);
-  return closes;
 }
 
 /**
