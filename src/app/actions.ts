@@ -184,8 +184,8 @@ async function readTransactionForm(
   else if (!isDate(dateText)) error = "Enter a valid date.";
   else if (dateText > today()) error = "The date is in the future.";
   else if (unclear) {
-    const plain = values[unclear].trim().replace(",", "");
-    const decimal = values[unclear].trim().replace(",", ".");
+    const plain = values[unclear].trim().replace(".", "");
+    const decimal = values[unclear].trim().replace(".", ",");
     error = `${values[unclear].trim()} can mean two things. Enter ${plain} or ${decimal}.`;
   } else if (!(quantity > 0)) error = "The quantity must be more than 0.";
   else if (!noPrice && !(unitPrice > 0)) error = "The price must be more than 0.";
