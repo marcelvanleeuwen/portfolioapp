@@ -16,7 +16,7 @@ import { getDailyClose } from "@/lib/bitvavo";
 import { BASE_CURRENCY, getDailyRate, lookupAsset } from "@/lib/market";
 import { parseNumber } from "@/lib/parse-number";
 import { verifyPassword } from "@/lib/password";
-import { PLATFORMS } from "@/lib/platforms";
+import { isExchange, PLATFORMS } from "@/lib/platforms";
 import { accountTable, assetTable, quoteTable, transactionTable } from "@/lib/schema";
 import { getSession, requireLogin, secureCookie } from "@/lib/session";
 import { verifyCode } from "../../scripts/totp.mjs";
@@ -359,9 +359,11 @@ async function readBalanceForm(assetId: string, formData: FormData, fields: stri
     db.select().from(transactionTable).where(eq(transactionTable.assetId, assetId)),
     db.select().from(accountTable),
   ]);
+  // Coins are only in exchange accounts: a broker account cannot be chosen.
+  const exchanges = accounts.filter(isExchange);
   // Prices and fees in the currency of the coin, as the position is calculated.
   const trades = transactions.map((t) => ({ ...t, unitPrice: t.unitPrice * t.fxRate, fee: t.fee * t.fxRate }));
-  return { fail, values, asset, transactions, trades, accounts, date: new Date(`${values.date}T00:00:00Z`) } as const;
+  return { fail, values, asset, transactions, trades, accounts: exchanges, date: new Date(`${values.date}T00:00:00Z`) } as const;
 }
 
 /** A sale or buy added by moving or matching: no fee, in the currency of the coin. */

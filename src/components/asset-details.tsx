@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { date, dateTime, gainColor, money, number, percent, plainNumber, price, today } from "@/lib/format";
 import { BASE_CURRENCY, getYearCloses, pricesIn } from "@/lib/market";
 import { accountPositionOn, replacedByStart } from "@/lib/holdings";
-import { accountOptions } from "@/lib/platforms";
+import { accountOptions, isExchange } from "@/lib/platforms";
 import { yearlyReturns, yearsNeedingClose } from "@/lib/returns";
 import { getHolding } from "@/lib/portfolio";
 import { accountTable, transactionTable } from "@/lib/schema";
@@ -175,10 +175,10 @@ export async function AssetDetails({ id, type, edit }: { id: string; type: Asset
         </section>
       </div>
 
-      {type === "CRYPTO" && accounts.length >= 2 && transactions.length > 0 && (
+      {type === "CRYPTO" && accounts.filter(isExchange).length >= 2 && transactions.length > 0 && (
         <BalanceTools
           symbol={displaySymbol(h)}
-          accounts={accounts.map((a) => ({ id: a.id, name: a.name, quantity: accountPositionOn(trades, a.id, now).quantity }))}
+          accounts={accounts.filter(isExchange).map((a) => ({ id: a.id, name: a.name, quantity: accountPositionOn(trades, a.id, now).quantity }))}
           move={moveUnits.bind(null, h.id)}
           match={matchBalance.bind(null, h.id)}
         />

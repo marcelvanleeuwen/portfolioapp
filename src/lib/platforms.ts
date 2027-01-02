@@ -16,6 +16,11 @@ export const PLATFORM_TYPES: { type: PlatformType; label: string; plural: string
   { type: "exchange", label: "Exchange", plural: "Exchanges" },
 ];
 
+/** True for an account at an exchange, the only kind that holds coins. */
+export function isExchange(account: { platform: string }) {
+  return PLATFORMS.find((p) => p.id === account.platform)?.type === "exchange";
+}
+
 /** E.g. "Broker", or "Mexem · Broker" if the account has a name of its own. */
 export function describePlatform(id: string, accountName: string) {
   const platform = PLATFORMS.find((p) => p.id === id);
