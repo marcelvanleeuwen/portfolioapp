@@ -2,9 +2,8 @@ import "server-only";
 import { eq, inArray } from "drizzle-orm";
 import YahooFinance from "yahoo-finance2";
 import type { AssetType } from "./asset-types";
-import { getDailyClose, getTickers, lookupCoin, searchCoins } from "./bitvavo";
+import { getDailyClose, getPrice, getTickers, lookupCoin, searchCoins } from "./bitvavo";
 import { db } from "./db";
-import { today } from "./format";
 import { assetTable, fxRateTable, quoteTable } from "./schema";
 
 // ETFs: Yahoo Finance, the same free source Ghostfolio uses by default.
@@ -230,27 +229,49 @@ export async function getDailyRate(from: string, to: string, date: Date): Promis
 
 /**
  * The current price of an investment in each currency it can be paid with, as a suggestion in the form.
- * Uses the rates of today; a currency without a rate is left out.
+ * Uses the cached current rates; a currency without a rate is left out.
  */
 export async function pricesIn(price: number | null, currency: string, currencies: string[]): Promise<Record<string, number>> {
   if (!price) return {};
-  const day = new Date(`${today()}T00:00:00Z`);
-  const rates = await Promise.all(currencies.map(async (c) => [c, await getDailyRate(c, currency, day).catch(() => null)] as const));
+  const rates = await Promise.all(currencies.map(async (c) => [c, await getFxRate(c, currency).catch(() => null)] as const));
   return Object.fromEntries(rates.flatMap(([c, rate]) => (rate ? [[c, price / rate]] : [])));
 }
 
+/** Rates being fetched right now, so that two requests for the same pair share one fetch. */
+const fetching = new Map<string, Promise<number | null>>();
+
 /** How many units of `to` you get for 1 unit of `from`. */
 export async function getFxRate(from: string, to: string = BASE_CURRENCY): Promise<number | null> {
-  if (from === to) return 1;
-  const pair = `${from}${to}`;
+  // Bitvavo trades USDC only against the euro. The other stablecoins follow the dollar, so use the dollar rate.
+  const source = from === "USDC" && to === "EUR" ? from : ["USDC", "USDT", "USDG"].includes(from) ? "USD" : from;
+  if (source === to) return 1;
+  const pair = `${source}${to}`;
+  const running = fetching.get(pair);
+  if (running) return running;
+  const rate = fetchFxRate(pair, () => (source === "USDC" ? getPrice(`${source}-${to}`) : yahooRate(pair)));
+  fetching.set(pair, rate);
+  try {
+    return await rate;
+  } finally {
+    fetching.delete(pair);
+  }
+}
+
+async function yahooRate(pair: string) {
+  const q = await yf.quote(`${pair}=X`);
+  const rate = q?.regularMarketPrice;
+  if (rate == null) throw new Error("No rate in the answer");
+  return rate;
+}
+
+/** The cached rate if it is recent, otherwise a new one that is then cached. */
+async function fetchFxRate(pair: string, fetchRate: () => Promise<number>): Promise<number | null> {
   const [cached] = await db.select().from(fxRateTable).where(eq(fxRateTable.pair, pair));
   if (cached && Date.now() - cached.fetchedAt.getTime() < FX_TTL_MS) return cached.rate;
   if (failedRecently(pair)) return cached?.rate ?? null;
 
   try {
-    const q = await yf.quote(`${pair}=X`);
-    const rate = q?.regularMarketPrice;
-    if (rate == null) throw new Error("No rate in the answer");
+    const rate = await fetchRate();
     const data = { rate, fetchedAt: new Date() };
     await db.insert(fxRateTable).values({ pair, ...data }).onConflictDoUpdate({ target: fxRateTable.pair, set: data });
     return rate;

@@ -29,6 +29,13 @@ export async function getTickers() {
   );
 }
 
+/** The latest price of one market, such as "USDC-EUR". */
+export async function getPrice(market: string): Promise<number> {
+  const { price } = await get<{ price: string }>(`/ticker/price?market=${encodeURIComponent(market)}`);
+  if (!(Number(price) > 0)) throw new Error(`No ${market} price in the answer`);
+  return Number(price);
+}
+
 /** All coins that have a euro price, the most traded first. */
 export async function getCoins(): Promise<Coin[]> {
   const [assets, tickers] = await Promise.all([get<{ symbol: string; name: string }[]>("/assets"), getTickers()]);
