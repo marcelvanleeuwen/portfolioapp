@@ -10,7 +10,7 @@ import { migrateDatabase } from "./migrate.mjs";
 
 const RETRY_MS = 10_000;
 const require = createRequire(import.meta.url);
-const port = process.env.PORT || process.env.APP_PORT || "3000";
+const port = process.env.PORT || "3000";
 
 const next = join(dirname(require.resolve("next/package.json")), "dist/bin/next");
 
